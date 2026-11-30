@@ -149,9 +149,20 @@ public:
     Steinberg::uint32 PLUGIN_API addRef() override  { return 1; }
     Steinberg::uint32 PLUGIN_API release() override { return 1; }
 
-    Steinberg::tresult PLUGIN_API queryInterface(const Steinberg::TUID /*iid*/,
-                                                  void** /*obj*/) override
+    Steinberg::tresult PLUGIN_API queryInterface(const Steinberg::TUID iid, void** obj) override
     {
+        if (!obj)
+            return Steinberg::kInvalidArgument;
+
+        if (Steinberg::FUnknownPrivate::iidEqual(iid, Steinberg::FUnknown::iid) ||
+            Steinberg::FUnknownPrivate::iidEqual(iid, Steinberg::IBStream::iid))
+        {
+            *obj = static_cast<Steinberg::IBStream*>(this);
+            addRef();
+            return Steinberg::kResultOk;
+        }
+
+        *obj = nullptr;
         return Steinberg::kNoInterface;
     }
 
