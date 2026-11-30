@@ -191,7 +191,7 @@ void InstrumentTrackView::toggleMidiCCRack()
 		m_midiCCRackView = std::unique_ptr<MidiCCRackView>(new MidiCCRackView(this->model()));
 	}
 
-	if (m_midiCCRackView->parentWidget()->isVisible())
+	if (m_midiCCRackView->parentWidget()->isVisible() && !m_midiCCRackView->parentWidget()->isMinimized() && !m_midiCCRackView->isMinimized())
 	{
 		m_midiCCRackView->parentWidget()->hide();
 	}
@@ -315,7 +315,17 @@ void InstrumentTrackView::toggleInstrumentWindow( bool _on )
 		}
 	}
 
-	getInstrumentTrackWindow()->toggleVisibility( _on );
+	auto* itw = getInstrumentTrackWindow();
+	const bool minimized = itw->isMinimized() || (itw->parentWidget() && itw->parentWidget()->isMinimized());
+	if (!_on && minimized)
+	{
+		// A minimized window: a click should bring it back, not hide it, so keep the button checked
+		QSignalBlocker blocker(m_tlb);
+		m_tlb->setChecked(true);
+		itw->toggleVisibility(true);
+		return;
+	}
+	itw->toggleVisibility(_on);
 }
 
 

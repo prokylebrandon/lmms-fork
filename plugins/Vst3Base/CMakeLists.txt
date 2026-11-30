@@ -108,6 +108,16 @@ target_include_directories(vst3base
 # The SDK uses C++17 <filesystem> on Linux
 target_compile_features(vst3base PRIVATE cxx_std_17)
 
+# The root CMakeLists sets hidden symbol visibility globally, but vst3base is SHARED and the
+# SDK sources have no export macros, so ::iid symbols (FUnknown, IBStream, ...) would not be
+# visible to Vst3BaseTest and other consumers on ELF/Mach-O. Export everything here.
+if(NOT WIN32)
+    set_target_properties(vst3base PROPERTIES
+        C_VISIBILITY_PRESET default
+        CXX_VISIBILITY_PRESET default
+        VISIBILITY_INLINES_HIDDEN OFF)
+endif()
+
 # The SDK's base/source/fdebug.h refuses to compile unless one of
 # DEVELOPMENT / RELEASE / _DEBUG / NDEBUG is defined. MSVC's Debug config
 # defines _DEBUG and every Release-like config defines NDEBUG, but a GCC/Clang

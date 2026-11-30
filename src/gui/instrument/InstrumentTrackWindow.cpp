@@ -524,6 +524,7 @@ void InstrumentTrackWindow::toggleVisibility( bool on )
 		show();
 		parentWidget()->show();
 		parentWidget()->raise();
+		if (isWindow()) { raise(); activateWindow(); }
 	}
 	else
 	{

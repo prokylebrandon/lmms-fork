@@ -797,17 +797,20 @@ void SongEditor::updatePositionLine()
 	const auto widgetWidth = compactTrackButtons ? DEFAULT_SETTINGS_WIDGET_WIDTH_COMPACT : DEFAULT_SETTINGS_WIDGET_WIDTH;
 	const auto trackOpWidth = compactTrackButtons ? TRACK_OP_WIDTH_COMPACT : TRACK_OP_WIDTH;
 	const int x = m_timeLine->markerX(m_timeLine->timeline()->pos());
-	if( x >= trackOpWidth + widgetWidth -1 )
+	const QRect oldGeometry = m_positionLine->geometry();
+	const int visibleRight = width() - contentWidget()->verticalScrollBar()->width();
+	if (x >= trackOpWidth + widgetWidth - 1 && x <= visibleRight)
 	{
 		m_positionLine->show();
-		m_positionLine->move( x-( m_positionLine->width() - 1 ), m_timeLine->height() );
+		m_positionLine->move(x - (m_positionLine->width() - 1), m_timeLine->height());
 	}
 	else
 	{
 		m_positionLine->hide();
 	}
-
 	m_positionLine->setFixedHeight(totalHeightOfTracks());
+	// Repaint what the line left and what it now covers, so no stale pixels of its tail gradient remain
+	update(oldGeometry.united(m_positionLine->geometry()));
 }
 
 

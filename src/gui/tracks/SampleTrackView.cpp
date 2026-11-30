@@ -168,7 +168,7 @@ QMenu * SampleTrackView::createMixerMenu(QString title, QString newMixerLabel)
 
 void SampleTrackView::showEffects()
 {
-	m_window->toggleVisibility(m_window->parentWidget()->isHidden());
+	m_window->toggleVisibility(m_window->parentWidget()->isHidden() || m_window->parentWidget()->isMinimized() || m_window->isMinimized());
 }
 
 

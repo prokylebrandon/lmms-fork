@@ -171,7 +171,7 @@ void VstEffectControls::managePlugin()
 		auto tt = new gui::ManageVSTEffectView(m_effect, this);
 		ctrHandle = (QObject *)tt;
 	} else if (m_subWindow != nullptr) {
-		if (m_subWindow->widget()->isVisible() == false ) {
+		if (m_subWindow->widget()->isVisible() == false || m_subWindow->widget()->isMinimized() || m_subWindow->isMinimized() ) {
 			m_scrollArea->show();
 			m_subWindow->show();
 		} else {

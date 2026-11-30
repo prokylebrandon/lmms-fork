@@ -765,7 +765,8 @@ void VstPlugin::toggleEditorVisibility( int visible )
 	}
 
 	if ( visible < 0 ) {
-		visible = ! w->isVisible();
+		visible = ! w->isVisible() || w->isMinimized();
+		if (visible && w->isMinimized()) { w->showNormal(); }
 	}
 	w->setVisible( visible );
 }

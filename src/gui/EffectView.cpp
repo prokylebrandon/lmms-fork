@@ -103,7 +103,7 @@ void EffectView::editControls()
 {
 	if( m_subWindow )
 	{
-		if (!m_controlView->isVisible())
+		if (!m_controlView->isVisible() || m_controlView->isMinimized() || m_subWindow->isMinimized())
 		{
 			m_subWindow->show();
 			m_subWindow->raise();

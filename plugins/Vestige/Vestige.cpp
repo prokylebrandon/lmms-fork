@@ -622,7 +622,7 @@ void VestigeInstrumentView::managePlugin( void )
 	if ( m_vi->m_plugin != nullptr && m_vi->m_subWindow == nullptr ) {
 		m_vi->p_subWindow = new ManageVestigeInstrumentView( _instrument2, _parent2, m_vi);
 	} else if (m_vi->m_subWindow != nullptr) {
-		if (m_vi->m_subWindow->widget()->isVisible() == false ) {
+		if (m_vi->m_subWindow->widget()->isVisible() == false || m_vi->m_subWindow->widget()->isMinimized() || m_vi->m_subWindow->isMinimized() ) {
 			m_vi->m_scrollArea->show();
 			m_vi->m_subWindow->show();
 		} else {

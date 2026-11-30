@@ -570,6 +570,12 @@ SubWindow* MainWindow::addWindowedWidget(QWidget *w, Qt::WindowFlags windowFlags
 		}
 	}
 
+	// Windows with no size hint (or a tiny one) used to open too small to use. Resizable windows now open at least
+	// this big; fixed-size ones are left alone, and a saved project still restores its own geometry.
+	if (w && w->minimumSize() != w->maximumSize())
+	{
+		win->resize(win->size().expandedTo(QSize(480, 320)));
+	}
 	m_workspace->addSubWindow(win);
 	return win;
 }
@@ -936,10 +942,14 @@ void MainWindow::toggleWindow( QWidget *window, bool forceShow )
 
 	if( forceShow ||
 		m_workspace->activeSubWindow() != parent ||
-		parent->isHidden() )
+		parent->isHidden() ||
+		parent->isMinimized() || window->isMinimized() )
 	{
 		parent->show();
 		window->show();
+		parent->raise();
+		m_workspace->setActiveSubWindow(parent);
+		if (window->isWindow()) { window->raise(); window->activateWindow(); }
 		if (window->isEnabled()) { window->setFocus(); }
 		else { m_workspace->setActiveSubWindow(parent); }
 	}
