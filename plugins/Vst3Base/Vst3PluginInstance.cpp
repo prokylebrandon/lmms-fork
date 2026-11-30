@@ -1918,30 +1918,22 @@ bool Vst3PluginInstance::restoreState(const QByteArray& data)
     // normal preset's compLen is nowhere near 2^31), but it is a real
     // out-of-bounds read for malformed input and is fixed alongside the
     // root cause in Vst3ParameterModel::loadSettings().
-    const auto availableAfterHeader = static_cast<std::uint64_t>(data.size()) - 8u;
-    if (static_cast<std::uint64_t>(compLen) > availableAfterHeader)
+    // Frame layout: [u32 compLen][comp bytes][u32 ctrlLen][ctrl bytes].
+    // data.size() >= 8 here, so total - 8 cannot underflow. compLen must leave
+    // room for the comp bytes AND the 4-byte ctrlLen field that follows them.
+    const auto total = static_cast<std::uint64_t>(data.size());
+    if (static_cast<std::uint64_t>(compLen) > total - 8u)
     {
         qWarning("Vst3PluginInstance: restoreState for '%s' rejected -- component length %u "
                  "exceeds available %llu bytes", qPrintable(m_name), compLen,
-                 static_cast<unsigned long long>(availableAfterHeader));
+                 static_cast<unsigned long long>(total - 8u));
         return false;
     }
 
     QByteArray compBytes(d, static_cast<int>(compLen)); d += compLen;
-
-    // ctrlLen is read from immediately after the component bytes; make
-    // sure that 4-byte length field itself is actually present before
-    // reading it, and that the ctrl bytes it claims are present too --
-    // the pre-fix code trusted both unconditionally.
-    const auto availableAfterComp = availableAfterHeader - compLen;
-    if (availableAfterComp < 4u)
-    {
-        qWarning("Vst3PluginInstance: restoreState for '%s' rejected -- missing controller length field",
-                 qPrintable(m_name));
-        return false;
-    }
     std::memcpy(&ctrlLen, d, 4); d += 4;
-    const auto availableForCtrl = availableAfterComp - 4u;
+
+    const auto availableForCtrl = total - 8u - compLen;
     if (static_cast<std::uint64_t>(ctrlLen) > availableForCtrl)
     {
         qWarning("Vst3PluginInstance: restoreState for '%s' rejected -- controller length %u "
