@@ -43,6 +43,13 @@ endforeach()
 if(LMMS_HAVE_VST3)
 	target_compile_definitions(Vst3BaseTest PRIVATE LMMS_HAVE_VST3)
 	target_link_libraries(Vst3BaseTest PRIVATE vst3base)
+	# MSVC: vst3base cannot export the SDK's ::iid data symbols to consumers, so define
+	# the IIDs the test uses (FUnknown::iid, IBStream::iid) directly in the test.
+	if(MSVC)
+		target_sources(Vst3BaseTest PRIVATE
+			"${CMAKE_SOURCE_DIR}/plugins/Vst3Base/vst3sdk/pluginterfaces/base/coreiids.cpp"
+			"${CMAKE_SOURCE_DIR}/plugins/Vst3Base/vst3sdk/pluginterfaces/base/funknown.cpp")
+	endif()
 	target_include_directories(Vst3BaseTest PRIVATE
 		"${CMAKE_SOURCE_DIR}/plugins/Vst3Base"
 		"${CMAKE_SOURCE_DIR}/plugins/Vst3Base/vst3sdk")
