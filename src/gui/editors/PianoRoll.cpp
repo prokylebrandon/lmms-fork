@@ -3378,7 +3378,10 @@ void PianoRoll::paintEvent(QPaintEvent * pe )
 
 	if (hasValidMidiClip())
 	{
-		int pianoAreaHeight = keyAreaBottom() - keyAreaTop();
+		// A tiny window on the first paints squeezes the note edit area below; restore the
+			// user-set height every paint so it comes back once the window has its real size.
+			if (m_action != Action::ResizeNoteEditArea) { m_notesEditHeight = m_userSetNotesEditHeight; }
+			int pianoAreaHeight = keyAreaBottom() - keyAreaTop();
 		m_pianoKeysVisible = pianoAreaHeight / m_keyLineHeight;
 		int partialKeyVisible = pianoAreaHeight % m_keyLineHeight;
 		// check if we're below the minimum key area size
