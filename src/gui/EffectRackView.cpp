@@ -78,7 +78,7 @@ EffectRackView::EffectRackView( EffectChain* model, QWidget* parent ) :
 
 	connect( addButton, SIGNAL(clicked()), this, SLOT(addEffect()));
 
-	m_effectsGroupBox->setContextMenuPolicy(Qt::CustomContextMenuRequested);
+	m_effectsGroupBox->setContextMenuPolicy(Qt::CustomContextMenu);
 	connect(m_effectsGroupBox, &QWidget::customContextMenuRequested, this, [this](const QPoint&)
 	{
 		QMenu menu(this);
