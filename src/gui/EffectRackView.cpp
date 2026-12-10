@@ -257,7 +257,7 @@ void EffectRackView::pasteEffect()
 	if (!Clipboard::hasFormat(Clipboard::MimeType::EffectData)) { return; }
 
 	QDomDocument doc;
-	if (!doc.setContent(Clipboard::getString(Clipboard::MimeType::EffectData), QDomDocument::ParseOption::Default)) { return; }
+	if (!doc.setContent(Clipboard::getString(Clipboard::MimeType::EffectData))) { return; }
 
 	const QDomElement effectData = doc.documentElement().firstChildElement("effect");
 	if (effectData.isNull()) { return; }
