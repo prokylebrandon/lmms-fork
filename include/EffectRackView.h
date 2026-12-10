@@ -58,6 +58,7 @@ public slots:
 private slots:
 	virtual void update();
 	void addEffect();
+	void pasteEffect();
 
 
 private:

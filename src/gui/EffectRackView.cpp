@@ -25,6 +25,13 @@
 
 #include "EffectRackView.h"
 
+#include <QDomDocument>
+#include <QMenu>
+#include <QMessageBox>
+
+#include "Clipboard.h"
+#include "Effect.h"
+
 #include <QApplication>
 #include <QAction>
 #include <QPushButton>
@@ -70,6 +77,16 @@ EffectRackView::EffectRackView( EffectChain* model, QWidget* parent ) :
 	effectsLayout->addWidget( addButton );
 
 	connect( addButton, SIGNAL(clicked()), this, SLOT(addEffect()));
+
+	m_effectsGroupBox->setContextMenuPolicy(Qt::CustomContextMenuRequested);
+	connect(m_effectsGroupBox, &QWidget::customContextMenuRequested, this, [this](const QPoint&)
+	{
+		QMenu menu(this);
+		QAction* paste = menu.addAction(tr("&Paste effect"));
+		paste->setEnabled(Clipboard::hasFormat(Clipboard::MimeType::EffectData));
+		connect(paste, &QAction::triggered, this, &EffectRackView::pasteEffect);
+		menu.exec(QCursor::pos());
+	});
 
 
 	m_lastY = 0;
@@ -176,6 +193,7 @@ void EffectRackView::update()
 			auto view = new EffectView(effect, w);
 			connect(view, &EffectView::movedUp, this, &EffectRackView::moveUp);
 			connect(view, &EffectView::movedDown, this, &EffectRackView::moveDown);
+			connect(view, &EffectView::pasteRequested, this, &EffectRackView::pasteEffect);
 			connect(view, &EffectView::deletedPlugin, this, &EffectRackView::deletePlugin, Qt::QueuedConnection);
 
 			QAction* moveUpAction = new QAction(view);
@@ -229,6 +247,35 @@ void EffectRackView::update()
 	w->setFixedSize(EffectView::DEFAULT_WIDTH + 2 * EffectViewMargin, m_lastY);
 
 	QWidget::update();
+}
+
+
+
+
+void EffectRackView::pasteEffect()
+{
+	if (!Clipboard::hasFormat(Clipboard::MimeType::EffectData)) { return; }
+
+	QDomDocument doc;
+	if (!doc.setContent(Clipboard::getString(Clipboard::MimeType::EffectData), QDomDocument::ParseOption::Default)) { return; }
+
+	const QDomElement effectData = doc.documentElement().firstChildElement("effect");
+	if (effectData.isNull()) { return; }
+
+	const QString name = effectData.attribute("name");
+	EffectKey key(effectData.elementsByTagName("key").item(0).toElement());
+
+	Effect* e = Effect::instantiate(name.toUtf8(), fxChain(), &key);
+	if (e == nullptr || !e->isOkay() || e->nodeName() != effectData.nodeName())
+	{
+		delete e;
+		QMessageBox::warning(this, tr("Paste effect"), tr("The plugin \"%1\" could not be loaded.").arg(name));
+		return;
+	}
+
+	e->restoreState(effectData);
+	fxChain()->appendEffect(e);
+	update();
 }
 
 

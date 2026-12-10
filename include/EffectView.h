@@ -75,11 +75,13 @@ public slots:
 	void deletePlugin();
 	void corruptStateUpdate();
 	void locatePlugin();
+	void copyEffect();
 
 signals:
 	void movedUp(EffectView* view);
 	void movedDown(EffectView* view);
 	void deletedPlugin(EffectView* view);
+	void pasteRequested();
 
 protected:
 	void contextMenuEvent( QContextMenuEvent * _me ) override;

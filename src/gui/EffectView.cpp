@@ -31,6 +31,10 @@
 #include <QPainter>
 
 #include "EffectView.h"
+
+#include <QDomDocument>
+
+#include "Clipboard.h"
 #include "DummyEffect.h"
 #include "CaptionMenu.h"
 #include "embed.h"
@@ -201,6 +205,24 @@ void EffectView::deletePlugin()
 
 
 
+void EffectView::copyEffect()
+{
+	if (dynamic_cast<DummyEffect*>(effect())) { return; }
+
+	QDomDocument doc;
+	QDomElement root = doc.createElement("effectcopy");
+	doc.appendChild(root);
+
+	QDomElement ef = effect()->saveState(doc, root);
+	ef.setAttribute("name", QString::fromUtf8(effect()->descriptor()->name));
+	ef.appendChild(effect()->key().saveXML(doc));
+
+	Clipboard::copyString(doc.toString(), Clipboard::MimeType::EffectData);
+}
+
+
+
+
 void EffectView::contextMenuEvent( QContextMenuEvent * )
 {
 	QPointer<CaptionMenu> contextMenu = new CaptionMenu( model()->displayName(), this );
@@ -215,6 +237,11 @@ void EffectView::contextMenuEvent( QContextMenuEvent * )
 						tr( "&Remove this plugin" ),
 						this, SLOT(deletePlugin()));
 	contextMenu->addSeparator();
+	QAction* copyAction = contextMenu->addAction(tr("&Copy effect"));
+	connect(copyAction, &QAction::triggered, this, &EffectView::copyEffect);
+	QAction* pasteAction = contextMenu->addAction(tr("&Paste effect"));
+	pasteAction->setEnabled(Clipboard::hasFormat(Clipboard::MimeType::EffectData));
+	connect(pasteAction, &QAction::triggered, this, &EffectView::pasteRequested);
 	contextMenu->exec( QCursor::pos() );
 	delete contextMenu;
 }
