@@ -49,6 +49,12 @@ if(LMMS_HAVE_VST3)
 		target_sources(Vst3BaseTest PRIVATE
 			"${CMAKE_SOURCE_DIR}/plugins/Vst3Base/vst3sdk/pluginterfaces/base/coreiids.cpp"
 			"${CMAKE_SOURCE_DIR}/plugins/Vst3Base/vst3sdk/pluginterfaces/base/funknown.cpp")
+		if(NOT MSVC)
+			set_source_files_properties(
+				"${CMAKE_SOURCE_DIR}/plugins/Vst3Base/vst3sdk/pluginterfaces/base/coreiids.cpp"
+				"${CMAKE_SOURCE_DIR}/plugins/Vst3Base/vst3sdk/pluginterfaces/base/funknown.cpp"
+				PROPERTIES COMPILE_OPTIONS "-Wno-format;-Wno-error=format")
+		endif()
 	endif()
 	target_include_directories(Vst3BaseTest PRIVATE
 		"${CMAKE_SOURCE_DIR}/plugins/Vst3Base"
