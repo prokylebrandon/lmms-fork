@@ -1589,7 +1589,7 @@ return list;
 
 void Song::collectMissingVst(const QString& path)
 {
-if (getGUI() == nullptr)
+if (gui::getGUI() == nullptr)
 {
 Engine::getSong()->collectError(Song::tr("The VST plugin %1 could not be loaded.").arg(path));
 return;
