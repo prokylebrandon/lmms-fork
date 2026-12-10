@@ -100,6 +100,9 @@ public:
 
 	void clearErrors();
 	void collectError( const QString error );
+static void collectMissingVst(const QString& path);
+static void clearMissingVsts();
+static void showMissingVstDialog();
 	bool hasErrors();
 	QString errorSummary();
 

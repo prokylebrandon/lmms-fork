@@ -236,6 +236,32 @@ void ConfigManager::setWorkingDir(const QString & workingDir)
 
 
 
+namespace
+{
+QString vstRemapKey(const QString & path)
+{
+return QStringLiteral("k") + QString::fromLatin1(path.toUtf8().toHex());
+}
+}
+
+
+
+QString ConfigManager::vstRemap(const QString & path) const
+{
+const QString mapped = value("vstremap", vstRemapKey(path));
+return mapped.isEmpty() ? path : mapped;
+}
+
+
+
+void ConfigManager::setVstRemap(const QString & oldPath, const QString & newPath)
+{
+setValue("vstremap", vstRemapKey(oldPath), newPath);
+saveConfigFile();
+}
+
+
+
 void ConfigManager::setVSTDir(const QString & vstDir)
 {
 	m_vstDir = ensureTrailingSlash(vstDir);

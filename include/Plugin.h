@@ -303,6 +303,7 @@ protected:
 	//! Create a view for the model
 	virtual gui::PluginView* instantiateView( QWidget * ) = 0;
 	void collectErrorForUI( QString errMsg );
+void collectMissingVstForUI( const QString & path );
 
 
 private:

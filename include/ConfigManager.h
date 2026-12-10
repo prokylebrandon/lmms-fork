@@ -261,6 +261,8 @@ public:
 
 	void setWorkingDir(const QString & workingDir);
 	void setVSTDir(const QString & vstDir);
+QString vstRemap(const QString & path) const;
+void setVstRemap(const QString & oldPath, const QString & newPath);
 	void setVST3Dir(const QString & vst3Dir);
 	void setLADSPADir(const QString & ladspaDir);
 	void setSF2Dir(const QString & sf2Dir);

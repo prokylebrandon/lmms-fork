@@ -28,6 +28,15 @@
 #include <QDebug>
 #include <QFile>
 #include <QMessageBox>
+#include <QDialog>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPushButton>
+#include <QStringList>
+#include <QVBoxLayout>
+#include "PathUtil.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1243,6 +1252,11 @@ void Song::loadProject( const QString & fileName )
 		return;
 	}
 
+	if (getGUI() != nullptr)
+	{
+		showMissingVstDialog();
+	}
+
 	if ( hasErrors())
 	{
 		if ( getGUI() != nullptr )
@@ -1555,6 +1569,103 @@ void Song::removeController( Controller * controller )
 void Song::clearErrors()
 {
 	m_errors.clear();
+	clearMissingVsts();
+}
+
+
+
+namespace
+{
+
+QStringList& missingVsts()
+{
+static QStringList list;
+return list;
+}
+
+} // namespace
+
+
+
+void Song::collectMissingVst(const QString& path)
+{
+if (getGUI() == nullptr)
+{
+Engine::getSong()->collectError(Song::tr("The VST plugin %1 could not be loaded.").arg(path));
+return;
+}
+if (!missingVsts().contains(path)) { missingVsts().append(path); }
+}
+
+
+
+void Song::clearMissingVsts()
+{
+missingVsts().clear();
+}
+
+
+
+void Song::showMissingVstDialog()
+{
+const QStringList missing = missingVsts();
+missingVsts().clear();
+if (missing.isEmpty()) { return; }
+
+QDialog dlg;
+dlg.setWindowTitle(Song::tr("Missing VST plugins"));
+dlg.setMinimumWidth(680);
+auto layout = new QVBoxLayout(&dlg);
+
+auto intro = new QLabel(Song::tr("These VST plugins could not be loaded. Locate the dll for any of them now, "
+"or skip them and come back the next time you open the project. "
+"Plugins you locate load the next time the project is opened."), &dlg);
+intro->setWordWrap(true);
+layout->addWidget(intro);
+
+QStringList fixedPaths;
+auto status = new QLabel(&dlg);
+auto updateStatus = [&]()
+{
+status->setText(Song::tr("%1 of %2 located").arg(fixedPaths.size()).arg(missing.size()));
+};
+
+for (const QString& path : missing)
+{
+auto row = new QHBoxLayout();
+auto nameLabel = new QLabel(path, &dlg);
+nameLabel->setWordWrap(true);
+nameLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+auto button = new QPushButton(Song::tr("Locate..."), &dlg);
+row->addWidget(nameLabel, 1);
+row->addWidget(button);
+layout->addLayout(row);
+
+QObject::connect(button, &QPushButton::clicked, &dlg, [&, nameLabel, button, path]()
+{
+const QString chosen = QFileDialog::getOpenFileName(&dlg,
+Song::tr("Locate %1").arg(path.section(QLatin1Char('/'), -1)),
+ConfigManager::inst()->userVstDir(),
+Song::tr("VST plugins (*.dll *.so);;All files (*)"));
+if (chosen.isEmpty()) { return; }
+
+const QString stored = PathUtil::toShortestRelative(chosen);
+ConfigManager::inst()->setVstRemap(path, stored);
+nameLabel->setText(QStringLiteral("%1\n-> %2").arg(path, stored));
+button->setText(Song::tr("Change..."));
+if (!fixedPaths.contains(path)) { fixedPaths.append(path); }
+updateStatus();
+});
+}
+
+updateStatus();
+layout->addWidget(status);
+
+auto done = new QPushButton(Song::tr("Done"), &dlg);
+QObject::connect(done, &QPushButton::clicked, &dlg, &QDialog::accept);
+layout->addWidget(done, 0, Qt::AlignRight);
+
+dlg.exec();
 }
 
 

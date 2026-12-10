@@ -396,7 +396,7 @@ void VestigeInstrument::loadFile( const QString & _file )
 		m_pluginMutex.unlock();
 		closePlugin();
 		delete tf;
-		collectErrorForUI( VstPlugin::tr( "The VST plugin %1 could not be loaded." ).arg( m_pluginDLL ) );
+		collectMissingVstForUI( m_pluginDLL );
 		m_pluginDLL = "";
 		return;
 	}

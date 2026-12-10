@@ -122,7 +122,7 @@ bool VstEffect::openPlugin(const QString& plugin)
 	{
 		m_plugin.clear();
 		delete tf;
-		collectErrorForUI(VstPlugin::tr("The VST plugin %1 could not be loaded.").arg(plugin));
+		collectMissingVstForUI(plugin);
 		return false;
 	}
 

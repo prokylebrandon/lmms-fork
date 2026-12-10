@@ -125,7 +125,7 @@ enum class ExecutableType
 };
 
 VstPlugin::VstPlugin( const QString & _plugin ) :
-	m_plugin( PathUtil::toAbsolute(_plugin) ),
+	m_plugin( PathUtil::toAbsolute( ConfigManager::inst()->vstRemap( _plugin ) ) ),
 	m_pluginWindowID( 0 ),
 	m_embedMethod( (gui::getGUI() != nullptr)
 			? ConfigManager::inst()->vstEmbedMethod()

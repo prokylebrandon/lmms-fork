@@ -244,6 +244,13 @@ Plugin * Plugin::instantiate(const QString& pluginName, Model * parent,
 
 
 
+void Plugin::collectMissingVstForUI( const QString & path )
+{
+Song::collectMissingVst( path );
+}
+
+
+
 void Plugin::collectErrorForUI( QString errMsg )
 {
 	Engine::getSong()->collectError( errMsg );
