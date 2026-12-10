@@ -28,6 +28,9 @@
 #include <QDebug>
 #include <QFile>
 #include <QMessageBox>
+#include <QDesktopServices>
+#include <QRegularExpression>
+#include <QUrl>
 #include <QDialog>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -1638,8 +1641,22 @@ nameLabel->setWordWrap(true);
 nameLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
 auto button = new QPushButton(Song::tr("Locate..."), &dlg);
 row->addWidget(nameLabel, 1);
+auto findButton = new QPushButton(Song::tr("Find online"), &dlg);
 row->addWidget(button);
+row->addWidget(findButton);
 layout->addLayout(row);
+
+QObject::connect(findButton, &QPushButton::clicked, &dlg, [path]()
+{
+QString name = path;
+name.replace(QLatin1Char('\\'), QLatin1Char('/'));
+name = QFileInfo(name.section(QLatin1Char('/'), -1)).completeBaseName();
+name.remove(QRegularExpression(QStringLiteral("[ _-]?(x64|x86|64bit|64)$"), QRegularExpression::CaseInsensitiveOption));
+name.replace(QLatin1Char('_'), QLatin1Char(' '));
+const QString query = name.trimmed() + QStringLiteral(" VST download");
+QDesktopServices::openUrl(QUrl(QStringLiteral("https://www.google.com/search?q=")
++ QString::fromLatin1(QUrl::toPercentEncoding(query))));
+});
 
 QObject::connect(button, &QPushButton::clicked, &dlg, [&, nameLabel, button, path]()
 {
