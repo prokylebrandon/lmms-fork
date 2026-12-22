@@ -246,6 +246,9 @@ int noInputFileError()
 
 int main( int argc, char * * argv )
 {
+	// Unbuffered, so a crash can't swallow the last log lines
+	setvbuf(stdout, nullptr, _IONBF, 0);
+	setvbuf(stderr, nullptr, _IONBF, 0);
 	using namespace lmms;
 
 	bool coreOnly = false;
