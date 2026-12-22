@@ -14,6 +14,7 @@ set(LMMS_TESTS
 	src/core/TempoAutomationTest.cpp
 	src/core/MemoryPoolTest.cpp
 	src/tracks/AutomationTrackTest.cpp
+	src/plugins/AfpCompatibilityTest.cpp
 )
 
 if(LMMS_HAVE_VST3)
@@ -71,3 +72,14 @@ else()
         ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:vst3base>:$ENV{LD_LIBRARY_PATH}")
 endif()
 endif()
+
+# AudioFileProcessor is a plugin. Its sources are compiled into the test, because the plugin library links
+# against the lmms executable and so would not share the test's engine.
+target_sources(AfpCompatibilityTest PRIVATE
+"${CMAKE_SOURCE_DIR}/plugins/AudioFileProcessor/AudioFileProcessor.cpp"
+"${CMAKE_SOURCE_DIR}/plugins/AudioFileProcessor/AudioFileProcessorView.cpp"
+"${CMAKE_SOURCE_DIR}/plugins/AudioFileProcessor/AudioFileProcessorWaveView.cpp")
+target_include_directories(AfpCompatibilityTest PRIVATE
+"${CMAKE_SOURCE_DIR}/plugins/AudioFileProcessor"
+"${CMAKE_BINARY_DIR}/plugins/AudioFileProcessor")
+target_compile_definitions(AfpCompatibilityTest PRIVATE PLUGIN_NAME=audiofileprocessor PLUGIN_STATIC_DEFINE)

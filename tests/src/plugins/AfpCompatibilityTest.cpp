@@ -1,0 +1,196 @@
+/*
+ * AfpCompatibilityTest.cpp - old AudioFileProcessor settings must keep producing the same samples
+ *
+ * This file is part of LMMS - https://lmms.io
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public
+ * License as published by the Free Software Foundation; either
+ * version 2 of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public
+ * License along with this program (see COPYING); if not, write to the
+ * Free Software Foundation, Inc., 51 Franklin Street, Fifth Floor,
+ * Boston, MA 02110-1301 USA.
+ *
+ */
+
+#include <QtTest>
+
+#include <QCryptographicHash>
+#include <QDataStream>
+#include <QDomDocument>
+#include <QFile>
+#include <QTemporaryDir>
+
+#include <algorithm>
+#include <vector>
+
+#include "AudioEngine.h"
+#include "AudioFileProcessor.h"
+#include "Engine.h"
+#include "InstrumentTrack.h"
+#include "NotePlayHandle.h"
+#include "SampleBuffer.h"
+#include "Song.h"
+
+namespace
+{
+
+struct Case
+{
+const char* name;
+bool fromFile;
+const char* overrides; // name=value pairs; an empty value removes the attribute
+const char* expected;
+};
+
+const Case Cases[] = {
+{"defaults", false, "", ""},
+{"reversed_trimmed", false, "reversed=1 amp=150 sframe=0.1 eframe=0.9 lframe=0.1", ""},
+{"loop", false, "looped=1 sframe=0.1 eframe=0.6 lframe=0.25", ""},
+{"pingpong_sinc", false, "looped=2 eframe=0.6 lframe=0.25 interp=2", ""},
+{"stutter_zoh", false, "looped=1 stutter=1 eframe=0.7 interp=0", ""},
+{"legacy_attributes", false, "looped=1 sframe=0.2 eframe=0.5 lframe= interp=", ""},
+{"file", true, "amp=80", ""},
+{"file_reversed_loop", true, "reversed=1 looped=1 eframe=0.8 lframe=0.3", ""},
+};
+
+QString embeddedSample()
+{
+std::vector<lmms::SampleFrame> frames;
+for (int i = 0; i < 3000; ++i)
+{
+frames.emplace_back(static_cast<float>((i * 37) % 201 - 100) / 128.f,
+static_cast<float>((i * 53) % 157 - 78) / 128.f);
+}
+return lmms::SampleBuffer{frames.data(), frames.size()}.toBase64();
+}
+
+bool writeWav(const QString& path)
+{
+QFile file(path);
+if (!file.open(QIODevice::WriteOnly)) { return false; }
+
+QDataStream out(&file);
+out.setByteOrder(QDataStream::LittleEndian);
+constexpr quint32 frames = 1500;
+constexpr quint32 dataBytes = frames * 4;
+
+out.writeRawData("RIFF", 4);
+out << quint32{36 + dataBytes};
+out.writeRawData("WAVEfmt ", 8);
+out << quint32{16} << quint16{1} << quint16{2} << quint32{22050} << quint32{22050 * 4} << quint16{4} << quint16{16};
+out.writeRawData("data", 4);
+out << dataBytes;
+for (int i = 0; i < static_cast<int>(frames); ++i)
+{
+out << static_cast<qint16>((i * 997) % 40001 - 20000) << static_cast<qint16>((i * 613) % 30011 - 15000);
+}
+return out.status() == QDataStream::Ok;
+}
+
+//! Loads the settings into a fresh instrument and plays two notes, one after the other
+std::vector<lmms::SampleFrame> render(const Case& test, const QString& wavPath)
+{
+using namespace lmms;
+InstrumentTrack track(Engine::getSong());
+AudioFileProcessor afp(&track);
+
+QDomDocument doc;
+auto settings = doc.createElement("audiofileprocessor");
+const auto attributes = QString("reversed=0 looped=0 amp=100 sframe=0 eframe=1 lframe=0 stutter=0 interp=1 ")
++ QString::fromLatin1(test.overrides);
+for (const auto& pair : attributes.split(' ', Qt::SkipEmptyParts))
+{
+const auto name = pair.section('=', 0, 0);
+const auto value = pair.section('=', 1);
+if (value.isEmpty()) { settings.removeAttribute(name); }
+else { settings.setAttribute(name, value); }
+}
+if (test.fromFile) { settings.setAttribute("src", wavPath); }
+else { settings.setAttribute("sampledata", embeddedSample()); }
+afp.loadSettings(settings);
+
+const auto periodFrames = Engine::audioEngine()->framesPerPeriod();
+std::vector<SampleFrame> period(periodFrames);
+std::vector<SampleFrame> output;
+
+for (const int transpose : {0, 7})
+{
+auto note = NotePlayHandlePool.construct(&track, f_cnt_t{0}, static_cast<f_cnt_t>(periodFrames) * 64,
+Note(TimePos(192), TimePos(0), DefaultKey + transpose));
+for (int i = 0; i < 16; ++i)
+{
+std::fill(period.begin(), period.end(), SampleFrame{});
+afp.playNote(note, period.data());
+output.insert(output.end(), period.begin(), period.end());
+}
+afp.deleteNotePluginData(note);
+note->m_pluginData = nullptr;
+NotePlayHandlePool.destroy(note);
+}
+return output;
+}
+
+QByteArray hashOf(const std::vector<lmms::SampleFrame>& output)
+{
+const auto bytes = QByteArray(reinterpret_cast<const char*>(output.data()),
+static_cast<int>(output.size() * sizeof(lmms::SampleFrame)));
+return QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex();
+}
+
+} // namespace
+
+class AfpCompatibilityTest : public QObject
+{
+Q_OBJECT
+private slots:
+void initTestCase()
+{
+lmms::Engine::init(true);
+}
+
+void cleanupTestCase()
+{
+lmms::Engine::destroy();
+}
+
+void oldSettingsProduceTheSameSamples()
+{
+QTemporaryDir dir;
+QVERIFY(dir.isValid());
+const auto wavPath = dir.filePath("source.wav");
+QVERIFY(writeWav(wavPath));
+
+QStringList actual;
+bool matches = true;
+for (const auto& test : Cases)
+{
+const auto output = render(test, wavPath);
+const auto audible = std::any_of(output.begin(), output.end(),
+[](const lmms::SampleFrame& frame) { return frame.left() != 0.f || frame.right() != 0.f; });
+QVERIFY2(audible, test.name);
+
+const auto hash = hashOf(output);
+QCOMPARE(hashOf(render(test, wavPath)), hash);
+actual << QString("%1 %2").arg(QString::fromLatin1(test.name), QString::fromLatin1(hash));
+matches = matches && hash == test.expected;
+}
+
+// The reference hashes come from the MSVC build. Other compilers may round differently.
+#ifdef _MSC_VER
+QVERIFY2(matches, qPrintable("output hashes:\n" + actual.join('\n')));
+#else
+Q_UNUSED(matches)
+#endif
+}
+};
+
+QTEST_GUILESS_MAIN(AfpCompatibilityTest)
+#include "AfpCompatibilityTest.moc"
