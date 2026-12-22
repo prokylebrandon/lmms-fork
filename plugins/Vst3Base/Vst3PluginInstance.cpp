@@ -554,7 +554,6 @@ bool Vst3PluginInstance::initComponent(int classIndex, QString& error)
 
             // Instantiate the component
             Steinberg::IPtr<Steinberg::Vst::IComponent> comp;
-            qWarning("VST3 load %s: createInstance component", qPrintable(m_name));
             if (!check(factory->createInstance(ci.cid,
                                                Steinberg::Vst::IComponent::iid,
                                                reinterpret_cast<void**>(&comp)),
@@ -568,7 +567,6 @@ bool Vst3PluginInstance::initComponent(int classIndex, QString& error)
             }
 
             // IComponent::initialize — host context can be null for Phase 1
-            qWarning("VST3 load %s: component initialize", qPrintable(m_name));
             if (!check(comp->initialize(nullptr), "IComponent::initialize", error))
                 return false;
 
@@ -585,7 +583,6 @@ bool Vst3PluginInstance::initComponent(int classIndex, QString& error)
         return false;
     }
 
-    qWarning("VST3 load %s: query IAudioProcessor", qPrintable(m_name));
     // Obtain IAudioProcessor from component
     auto* comp = cast<Steinberg::Vst::IComponent>(m_component);
     Steinberg::Vst::IAudioProcessor* proc = nullptr;
@@ -614,7 +611,6 @@ bool Vst3PluginInstance::initController(QString& error)
         m_controller = ctrl;
         installComponentHandler();
 
-        qWarning("VST3 load %s: single-object state sync", qPrintable(m_name));
         Vst3MemoryStream emptyStream;
         Vst3WarnIfFailed(comp->getState(&emptyStream), "IComponent::getState()");
         emptyStream.seek(0, Steinberg::IBStream::kIBSeekSet, nullptr);
@@ -634,7 +630,6 @@ bool Vst3PluginInstance::initController(QString& error)
     }
 
     auto* factory = cast<VST3::Hosting::PluginFactory>(m_factory)->get().get();
-    qWarning("VST3 load %s: createInstance controller", qPrintable(m_name));
     if (!check(factory->createInstance(controllerCID,
                                        Steinberg::Vst::IEditController::iid,
                                        reinterpret_cast<void**>(&ctrl)),
@@ -647,7 +642,6 @@ bool Vst3PluginInstance::initController(QString& error)
         return false;
     }
 
-    qWarning("VST3 load %s: controller initialize", qPrintable(m_name));
     if (!check(ctrl->initialize(nullptr), "IEditController::initialize", error))
     {
         ctrl->release();
@@ -659,19 +653,15 @@ bool Vst3PluginInstance::initController(QString& error)
     m_controller = ctrl;
     installComponentHandler();
 
-    qWarning("VST3 load %s: state sync", qPrintable(m_name));
     if (!connectComponentController(error)) { return false; }
     // Sync component state into controller
     Vst3MemoryStream stateStream;
-    qWarning("VST3 load %s: getState", qPrintable(m_name));
     if (comp->getState(&stateStream) == Steinberg::kResultOk)
     {
         stateStream.seek(0, Steinberg::IBStream::kIBSeekSet, nullptr);
-        qWarning("VST3 load %s: setComponentState", qPrintable(m_name));
         Vst3WarnIfFailed(ctrl->setComponentState(&stateStream), "IEditController::setComponentState()");
     }
 
-    qWarning("VST3 load %s: state synced", qPrintable(m_name));
     return true;
 }
 
@@ -708,7 +698,6 @@ bool Vst3PluginInstance::connectComponentController(QString& error)
     if (sameObject)
         return true;
 
-    qWarning("VST3 load %s: connect", qPrintable(m_name));
     // Wire IConnectionPoint if both sides support it
     Steinberg::Vst::IConnectionPoint* compConn = nullptr;
     Steinberg::Vst::IConnectionPoint* ctrlConn = nullptr;
@@ -740,7 +729,6 @@ bool Vst3PluginInstance::initAudioSetup(double sampleRate, int blockSize, QStrin
     auto* proc = cast<Steinberg::Vst::IAudioProcessor>(m_audioProcessor);
     auto* comp = cast<Steinberg::Vst::IComponent>(m_component);
 
-    qWarning("VST3 load %s: bus layout", qPrintable(m_name));
     // ---- Negotiate the main bus layout (before setupProcessing, per the VST3 spec) ----
     // Ask for stereo on the main audio buses. A plugin that refuses (mono-only,
     // surround-only) keeps its own layout; it is read back here so processAudio()
@@ -777,7 +765,6 @@ bool Vst3PluginInstance::initAudioSetup(double sampleRate, int blockSize, QStrin
     setup.maxSamplesPerBlock = blockSize;
     setup.sampleRate         = sampleRate;
 
-    qWarning("VST3 load %s: setupProcessing", qPrintable(m_name));
     if (!check(proc->setupProcessing(setup), "setupProcessing", error))
         return false;
 
@@ -788,7 +775,6 @@ bool Vst3PluginInstance::initAudioSetup(double sampleRate, int blockSize, QStrin
     const int numOutputBuses = comp->getBusCount(Steinberg::Vst::kAudio,
                                                    Steinberg::Vst::kOutput);
 
-    qWarning("VST3 load %s: activate buses", qPrintable(m_name));
     // A synth with no audio input bus must be given numInputs == 0 in
     // ProcessData, not a phantom stereo input.
     m_hasInputBus = numInputBuses > 0;
@@ -805,7 +791,6 @@ bool Vst3PluginInstance::initAudioSetup(double sampleRate, int blockSize, QStrin
     if (numEventInputs > 0)
         Vst3WarnIfFailed(comp->activateBus(Steinberg::Vst::kEvent, Steinberg::Vst::kInput, 0, true), "IComponent::activateBus(event input)");
 
-    qWarning("VST3 load %s: setActive", qPrintable(m_name));
     if (!check(comp->setActive(true), "IComponent::setActive(true)", error))
         return false;
 
