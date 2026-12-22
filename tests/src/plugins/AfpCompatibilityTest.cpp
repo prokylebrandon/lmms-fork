@@ -29,6 +29,7 @@
 #include <QTemporaryDir>
 
 #include <algorithm>
+#include <cstdio>
 #include <vector>
 
 #include "AudioEngine.h"
@@ -138,6 +139,13 @@ NotePlayHandlePool.destroy(note);
 return output;
 }
 
+//! Writes to stderr and flushes, so the line reaches the CI log even if the process stops right after
+void logLine(const QString& line)
+{
+	std::fprintf(stderr, "AFP %s\n", qPrintable(line));
+	std::fflush(stderr);
+}
+
 QByteArray hashOf(const std::vector<lmms::SampleFrame>& output)
 {
 const auto bytes = QByteArray(reinterpret_cast<const char*>(output.data()),
@@ -153,7 +161,9 @@ Q_OBJECT
 private slots:
 void initTestCase()
 {
+logLine("starting engine");
 lmms::Engine::init(true);
+logLine("engine started");
 }
 
 void cleanupTestCase()
@@ -172,12 +182,14 @@ QStringList actual;
 bool matches = true;
 for (const auto& test : Cases)
 {
+logLine(QString("case %1").arg(QString::fromLatin1(test.name)));
 const auto output = render(test, wavPath);
 const auto audible = std::any_of(output.begin(), output.end(),
 [](const lmms::SampleFrame& frame) { return frame.left() != 0.f || frame.right() != 0.f; });
 QVERIFY2(audible, test.name);
 
 const auto hash = hashOf(output);
+logLine(QString("hash %1 %2").arg(QString::fromLatin1(test.name), QString::fromLatin1(hash)));
 QCOMPARE(hashOf(render(test, wavPath)), hash);
 actual << QString("%1 %2").arg(QString::fromLatin1(test.name), QString::fromLatin1(hash));
 matches = matches && hash == test.expected;
