@@ -660,14 +660,18 @@ bool Vst3PluginInstance::initController(QString& error)
     installComponentHandler();
 
     qWarning("VST3 load %s: state sync", qPrintable(m_name));
+    if (!connectComponentController(error)) { return false; }
     // Sync component state into controller
     Vst3MemoryStream stateStream;
+    qWarning("VST3 load %s: getState", qPrintable(m_name));
     if (comp->getState(&stateStream) == Steinberg::kResultOk)
     {
         stateStream.seek(0, Steinberg::IBStream::kIBSeekSet, nullptr);
+        qWarning("VST3 load %s: setComponentState", qPrintable(m_name));
         Vst3WarnIfFailed(ctrl->setComponentState(&stateStream), "IEditController::setComponentState()");
     }
 
+    qWarning("VST3 load %s: state synced", qPrintable(m_name));
     return true;
 }
 
@@ -686,7 +690,7 @@ void Vst3PluginInstance::installComponentHandler()
 bool Vst3PluginInstance::connectComponentController(QString& error)
 {
     Q_UNUSED(error)
-    if (!m_controller) return true; // no controller — skip
+    if (!m_controller || m_compConnection) return true; // no controller, or already connected
 
     auto* comp = cast<Steinberg::Vst::IComponent>(m_component);
     auto* ctrl = cast<Steinberg::Vst::IEditController>(m_controller);
