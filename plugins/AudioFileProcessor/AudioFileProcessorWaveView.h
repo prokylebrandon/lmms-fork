@@ -28,9 +28,12 @@
 
 #include "Knob.h"
 
+class QPainter;
+
 namespace lmms
 {
 
+class AudioFileProcessor;
 class Sample;
 
 namespace gui
@@ -118,7 +121,9 @@ private:
 		ZoomWave,
 		SampleStart,
 		SampleEnd,
-		SampleLoop
+		SampleLoop,
+		FadeIn,
+		FadeOut
 	} ;
 
 	Sample const* m_sample;
@@ -140,6 +145,8 @@ private:
 	bool m_reversed;
 	f_cnt_t m_framesPlayed;
 	bool m_animation;
+	int m_fadeInX = 0;
+	int m_fadeOutX = 0;
 
 public:
 	AudioFileProcessorWaveView(QWidget* parent, int w, int h, Sample const* buf,
@@ -147,6 +154,8 @@ public:
 
 
 	void updateSampleRange();
+	//! Makes the next update redraw the waveform
+	void invalidate() { m_last_to = -1; }
 private:
 	void setTo(int to);
 	void setFrom(int from);
@@ -164,6 +173,9 @@ private:
 
 	void updateGraph();
 	void reverse();
+	void drawFades(QPainter& p, const QRect& area);
+	void dragFade(int x);
+	AudioFileProcessor* processor() const;
 	void updateCursor(const QMouseEvent* me = nullptr);
 	bool pointerCloseToStartEndOrLoop(const QMouseEvent* me) const;
 

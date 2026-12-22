@@ -202,6 +202,43 @@ QVERIFY2(matches, qPrintable("output hashes:\n" + actual.join('\n')));
 Q_UNUSED(matches)
 #endif
 }
+
+	void toolsAreSavedWithoutChangingTheOriginal()
+	{
+		using namespace lmms;
+		InstrumentTrack track(Engine::getSong());
+		AudioFileProcessor afp(&track);
+
+		QDomDocument doc;
+		auto input = doc.createElement("audiofileprocessor");
+		afp.saveSettings(doc, input);
+		input.setAttribute("sampledata", embeddedSample());
+		const auto plain = input.cloneNode().toElement();
+		afp.loadSettings(input);
+
+		auto saved = doc.createElement("audiofileprocessor");
+		afp.saveSettings(doc, saved);
+		for (const auto name : {"normalize", "removedc", "swapstereo", "fadein", "fadeout"})
+		{
+			QVERIFY(!saved.hasAttribute(name));
+		}
+
+		input.setAttribute("normalize", "1");
+		input.setAttribute("swapstereo", "1");
+		input.setAttribute("fadein", "0.25");
+		afp.loadSettings(input);
+
+		saved = doc.createElement("audiofileprocessor");
+		afp.saveSettings(doc, saved);
+		QCOMPARE(saved.attribute("sampledata"), embeddedSample());
+		QCOMPARE(saved.attribute("normalize"), QString("1"));
+		QCOMPARE(saved.attribute("fadein"), QString("0.25"));
+		QVERIFY(afp.sample().toBase64() != embeddedSample());
+
+		afp.loadSettings(plain);
+		QVERIFY(!afp.toolSettings().any());
+		QCOMPARE(afp.sample().toBase64(), embeddedSample());
+	}
 };
 
 QTEST_GUILESS_MAIN(AfpCompatibilityTest)

@@ -28,6 +28,9 @@
 #include "AudioFileProcessorWaveView.h"
 
 #include <QPainter>
+#include <QAction>
+#include <QMenu>
+#include <QPushButton>
 
 #include "ComboBox.h"
 #include "DataFile.h"
@@ -133,6 +136,14 @@ AudioFileProcessorView::AudioFileProcessorView(Instrument* instrument,
 // interpolation selector
 	m_interpBox = new ComboBox(this);
 	m_interpBox->setGeometry(142, 62, 82, ComboBox::DEFAULT_HEIGHT);
+
+	m_toolsButton = new QPushButton(tr("Tools"), this);
+	m_toolsButton->setGeometry(186, 149, 56, 19);
+	m_toolsButton->setStyleSheet("padding: 0px;");
+	m_toolsButton->setFont(adjustedToPixelSize(font(), SMALL_FONT_SIZE));
+	m_toolsButton->setCursor(Qt::PointingHandCursor);
+	m_toolsButton->setToolTip(tr("Sample tools. Drag the orange squares on the waveform to fade."));
+	connect(m_toolsButton, &QPushButton::clicked, this, &AudioFileProcessorView::showToolsMenu);
 
 // wavegraph
 	m_waveView = 0;
@@ -249,9 +260,48 @@ void AudioFileProcessorView::paintEvent(QPaintEvent*)
 
 void AudioFileProcessorView::sampleUpdated()
 {
+	m_waveView->invalidate();
 	m_waveView->updateSampleRange();
 	m_waveView->update();
 	update();
+}
+
+void AudioFileProcessorView::refreshWaveform()
+{
+	m_waveView->invalidate();
+	m_waveView->update();
+}
+
+void AudioFileProcessorView::showToolsMenu()
+{
+	auto afp = castModel<AudioFileProcessor>();
+	auto tools = afp->toolSettings();
+
+	QMenu menu(this);
+	auto normalize = menu.addAction(tr("Normalize"));
+	normalize->setCheckable(true);
+	normalize->setChecked(tools.normalize);
+	auto removeDc = menu.addAction(tr("Remove DC offset"));
+	removeDc->setCheckable(true);
+	removeDc->setChecked(tools.removeDcOffset);
+	auto swapStereo = menu.addAction(tr("Swap stereo"));
+	swapStereo->setCheckable(true);
+	swapStereo->setChecked(tools.swapStereo);
+	menu.addSeparator();
+	auto resetFades = menu.addAction(tr("Reset fades"));
+
+	const auto chosen = menu.exec(m_toolsButton->mapToGlobal(QPoint(0, m_toolsButton->height())));
+	if (!chosen) { return; }
+
+	if (chosen == resetFades) { afp->setFades(0.f, 0.f); }
+	else
+	{
+		tools.normalize = normalize->isChecked();
+		tools.removeDcOffset = removeDc->isChecked();
+		tools.swapStereo = swapStereo->isChecked();
+		afp->setToolSettings(tools);
+	}
+	Engine::getSong()->setModified();
 }
 
 void AudioFileProcessorView::openAudioFile()
@@ -268,6 +318,7 @@ void AudioFileProcessorView::modelChanged()
 {
 	auto a = castModel<AudioFileProcessor>();
 	connect(a, &AudioFileProcessor::sampleUpdated, this, &AudioFileProcessorView::sampleUpdated);
+	connect(a, &AudioFileProcessor::toolsChanged, this, &AudioFileProcessorView::refreshWaveform);
 	m_ampKnob->setModel(&a->ampModel());
 	m_startKnob->setModel(&a->startPointModel());
 	m_endKnob->setModel(&a->endPointModel());

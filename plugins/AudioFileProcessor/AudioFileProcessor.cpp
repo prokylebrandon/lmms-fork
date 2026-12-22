@@ -36,6 +36,8 @@
 
 #include <QDomElement>
 
+#include <algorithm>
+
 
 namespace lmms
 {
@@ -199,7 +201,7 @@ void AudioFileProcessor::saveSettings(QDomDocument& doc, QDomElement& elem)
 	elem.setAttribute("src", m_sample.sampleFile());
 	if (m_sample.sampleFile().isEmpty())
 	{
-		elem.setAttribute("sampledata", m_sample.toBase64());
+		elem.setAttribute("sampledata", m_sourceBuffer->toBase64());
 	}
 	m_reverseModel.saveSettings(doc, elem, "reversed");
 	m_loopModel.saveSettings(doc, elem, "looped");
@@ -209,6 +211,11 @@ void AudioFileProcessor::saveSettings(QDomDocument& doc, QDomElement& elem)
 	m_loopPointModel.saveSettings(doc, elem, "lframe");
 	m_stutterModel.saveSettings(doc, elem, "stutter");
 	m_interpolationModel.saveSettings(doc, elem, "interp");
+	if (m_toolSettings.normalize) { elem.setAttribute("normalize", 1); }
+	if (m_toolSettings.removeDcOffset) { elem.setAttribute("removedc", 1); }
+	if (m_toolSettings.swapStereo) { elem.setAttribute("swapstereo", 1); }
+	if (fadeIn() > 0.f) { elem.setAttribute("fadein", static_cast<double>(fadeIn())); }
+	if (fadeOut() > 0.f) { elem.setAttribute("fadeout", static_cast<double>(fadeOut())); }
 }
 
 
@@ -216,6 +223,12 @@ void AudioFileProcessor::saveSettings(QDomDocument& doc, QDomElement& elem)
 
 void AudioFileProcessor::loadSettings(const QDomElement& elem)
 {
+	m_toolSettings.normalize = elem.attribute("normalize").toInt() != 0;
+	m_toolSettings.removeDcOffset = elem.attribute("removedc").toInt() != 0;
+	m_toolSettings.swapStereo = elem.attribute("swapstereo").toInt() != 0;
+	m_fadeIn.store(std::clamp(elem.attribute("fadein").toFloat(), 0.f, 1.f), std::memory_order_relaxed);
+	m_fadeOut.store(std::clamp(elem.attribute("fadeout").toFloat(), 0.f, 1.f), std::memory_order_relaxed);
+
 	if (auto srcFile = elem.attribute("src"); !srcFile.isEmpty())
 	{
 		if (QFileInfo(PathUtil::toAbsolute(srcFile)).exists())
@@ -226,8 +239,7 @@ void AudioFileProcessor::loadSettings(const QDomElement& elem)
 	}
 	else if (auto sampleData = elem.attribute("sampledata"); !sampleData.isEmpty())
 	{
-		m_sample = Sample{SampleBuffer::fromBase64(sampleData)};
-		m_sampleThumbnailCache = std::make_shared<const SampleThumbnailCache>(m_sample.buffer());
+		installSource(SampleBuffer::fromBase64(sampleData), nullptr);
 	}
 
 	m_loopModel.loadSettings(elem, "looped");
@@ -257,6 +269,7 @@ void AudioFileProcessor::loadSettings(const QDomElement& elem)
 		m_interpolationModel.setValue(1.0f); // linear by default
 	}
 
+	if (m_appliedToolSettings != m_toolSettings) { rebuildSample(); }
 	pointChanged();
 	emit sampleUpdated();
 }
@@ -331,13 +344,71 @@ void AudioFileProcessor::setAudioFile(const QString& _audio_file, bool _rename)
 	}
 	// else we don't touch the track-name, because the user named it self
 
-	m_sample = Sample{std::move(buffer)};
-	m_sampleThumbnailCache = std::move(thumbnailCache);
+	installSource(std::move(buffer), std::move(thumbnailCache));
+}
 
+
+
+
+void AudioFileProcessor::installSource(std::shared_ptr<const SampleBuffer> source,
+	std::shared_ptr<const SampleThumbnailCache> thumbnail)
+{
+	m_sourceBuffer = std::move(source);
+	m_sourceThumbnailCache = std::move(thumbnail);
+	rebuildSample();
+}
+
+
+
+
+void AudioFileProcessor::rebuildSample()
+{
+	// Do the slow work first, so the audio engine is only held for the swap
+	auto buffer = SampleProcessor::process(m_sourceBuffer, m_toolSettings);
+	auto thumbnail = buffer == m_sourceBuffer && m_sourceThumbnailCache
+		? m_sourceThumbnailCache
+		: std::make_shared<const SampleThumbnailCache>(*buffer);
+	{
+		const auto guard = Engine::audioEngine()->requestChangesGuard();
+		m_sample = Sample{std::move(buffer)};
+		m_sample.setAmplification(m_ampModel.value() / 100.0f);
+		m_sample.setReversed(m_reverseModel.value());
+		m_sampleThumbnailCache = std::move(thumbnail);
+		m_appliedToolSettings = m_toolSettings;
+		pointChanged();
+	}
 	loopPointChanged();
-	ampModelChanged();
-	reverseModelChanged();
 	emit sampleUpdated();
+}
+
+
+
+
+void AudioFileProcessor::setToolSettings(const SampleToolSettings& settings)
+{
+	if (settings == m_toolSettings) { return; }
+	m_toolSettings = settings;
+	rebuildSample();
+}
+
+
+
+
+void AudioFileProcessor::setFades(float newFadeIn, float newFadeOut)
+{
+	m_fadeIn.store(std::clamp(newFadeIn, 0.f, 1.f), std::memory_order_relaxed);
+	m_fadeOut.store(std::clamp(newFadeOut, 0.f, 1.f), std::memory_order_relaxed);
+	updateFades();
+	emit toolsChanged();
+}
+
+
+
+
+void AudioFileProcessor::updateFades()
+{
+	const auto region = static_cast<float>(std::max(0, m_sample.endFrame() - m_sample.startFrame()));
+	m_sample.setFadeFrames(static_cast<int>(fadeIn() * region), static_cast<int>(fadeOut() * region));
 }
 
 
@@ -440,6 +511,7 @@ void AudioFileProcessor::pointChanged()
 	m_nextPlayBackwards = false;
 
 	m_sample.setAllPointFrames(f_start, f_end, f_loop, f_end);
+	updateFades();
 	emit dataChanged();
 }
 

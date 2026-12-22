@@ -24,6 +24,8 @@
 
 #include "Sample.h"
 
+#include "FadeCurve.h"
+
 namespace lmms {
 
 Sample::Sample(const SampleFrame* data, size_t numFrames, int sampleRate)
@@ -53,6 +55,8 @@ Sample::Sample(const Sample& other)
 	, m_amplification(other.amplification())
 	, m_frequency(other.frequency())
 	, m_reversed(other.reversed())
+	, m_fadeInFrames(other.m_fadeInFrames.load(std::memory_order_relaxed))
+	, m_fadeOutFrames(other.m_fadeOutFrames.load(std::memory_order_relaxed))
 {
 }
 
@@ -65,6 +69,8 @@ Sample::Sample(Sample&& other) noexcept
 	, m_amplification(other.amplification())
 	, m_frequency(other.frequency())
 	, m_reversed(other.reversed())
+	, m_fadeInFrames(other.m_fadeInFrames.load(std::memory_order_relaxed))
+	, m_fadeOutFrames(other.m_fadeOutFrames.load(std::memory_order_relaxed))
 {
 }
 
@@ -78,6 +84,8 @@ auto Sample::operator=(const Sample& other) -> Sample&
 	m_amplification = other.amplification();
 	m_frequency = other.frequency();
 	m_reversed = other.reversed();
+	m_fadeInFrames = other.m_fadeInFrames.load(std::memory_order_relaxed);
+	m_fadeOutFrames = other.m_fadeOutFrames.load(std::memory_order_relaxed);
 
 	return *this;
 }
@@ -92,6 +100,8 @@ auto Sample::operator=(Sample&& other) noexcept -> Sample&
 	m_amplification = other.amplification();
 	m_frequency = other.frequency();
 	m_reversed = other.reversed();
+	m_fadeInFrames = other.m_fadeInFrames.load(std::memory_order_relaxed);
+	m_fadeOutFrames = other.m_fadeOutFrames.load(std::memory_order_relaxed);
 
 	return *this;
 }
@@ -135,6 +145,10 @@ bool Sample::play(SampleFrame* dst, PlaybackState* state, size_t numFrames, Loop
 
 f_cnt_t Sample::render(SampleFrame* dst, f_cnt_t size, PlaybackState* state, Loop loop) const
 {
+	const auto fadeIn = m_fadeInFrames.load(std::memory_order_relaxed);
+	const auto fadeOut = m_fadeOutFrames.load(std::memory_order_relaxed);
+	const auto faded = fadeIn > 0 || fadeOut > 0;
+
 	for (f_cnt_t frame = 0; frame < size; ++frame)
 	{
 		switch (loop)
@@ -165,9 +179,13 @@ f_cnt_t Sample::render(SampleFrame* dst, f_cnt_t size, PlaybackState* state, Loo
 			break;
 		}
 
+		const auto level = m_amplification.load(std::memory_order_relaxed);
+		const auto gain = faded
+			? level * fadeGain(state->m_frameIndex, m_startFrame, m_endFrame, fadeIn, fadeOut)
+			: level;
 		const auto value
 			= m_buffer->data()[m_reversed ? m_buffer->size() - state->m_frameIndex - 1 : state->m_frameIndex]
-			* m_amplification;
+			* gain;
 		dst[frame] = value;
 		state->m_backwards ? --state->m_frameIndex : ++state->m_frameIndex;
 	}

@@ -107,6 +107,11 @@ public:
 	void setAmplification(float amplification) { m_amplification.store(amplification, std::memory_order_relaxed); }
 	void setFrequency(float frequency) { m_frequency.store(frequency, std::memory_order_relaxed); }
 	void setReversed(bool reversed) { m_reversed.store(reversed, std::memory_order_relaxed); }
+	void setFadeFrames(int fadeInFrames, int fadeOutFrames)
+	{
+		m_fadeInFrames.store(fadeInFrames, std::memory_order_relaxed);
+		m_fadeOutFrames.store(fadeOutFrames, std::memory_order_relaxed);
+	}
 
 private:
 	f_cnt_t render(SampleFrame* dst, f_cnt_t size, PlaybackState* state, Loop loop) const;
@@ -118,6 +123,8 @@ private:
 	std::atomic<float> m_amplification = 1.0f;
 	std::atomic<float> m_frequency = DefaultBaseFreq;
 	std::atomic<bool> m_reversed = false;
+	std::atomic<int> m_fadeInFrames = 0;
+	std::atomic<int> m_fadeOutFrames = 0;
 };
 } // namespace lmms
 #endif

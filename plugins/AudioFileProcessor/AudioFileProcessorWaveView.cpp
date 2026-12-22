@@ -30,6 +30,7 @@
 #include "ConfigManager.h"
 #include "DeprecationHelper.h"
 #include "SampleThumbnailRenderer.h"
+#include "Song.h"
 #include "FontHelper.h"
 
 
@@ -124,6 +125,17 @@ void AudioFileProcessorWaveView::mousePressEvent(QMouseEvent * me)
 
 	const int x = pos.x();
 
+	if (pos.y() >= height() - 12 && m_endFrameX > m_startFrameX)
+	{
+		const int inDistance = qAbs(m_fadeInX - x);
+		const int outDistance = qAbs(m_fadeOutX - x);
+		if (std::min(inDistance, outDistance) < 6)
+		{
+			m_draggingType = inDistance <= outDistance ? DraggingType::FadeIn : DraggingType::FadeOut;
+			return;
+		}
+	}
+
 	const int start_dist =		qAbs(m_startFrameX - x);
 	const int end_dist = 		qAbs(m_endFrameX - x);
 	const int loop_dist =		qAbs(m_loopFrameX - x);
@@ -173,6 +185,10 @@ void AudioFileProcessorWaveView::mouseMoveEvent(QMouseEvent * me)
 			break;
 		case DraggingType::SampleLoop:
 			slideSamplePointByPx(Point::Loop, step);
+			break;
+		case DraggingType::FadeIn:
+		case DraggingType::FadeOut:
+			dragFade(pos.x());
 			break;
 		case DraggingType::SlideWave:
 			slide(step);
@@ -279,6 +295,8 @@ void AudioFileProcessorWaveView::paintEvent(QPaintEvent * pe)
 		}
 	}
 
+	drawFades(p, graph_rect);
+
 	QLinearGradient g(0, 0, width() * 0.7, 0);
 	const QColor c(16, 111, 170, 180);
 	g.setColorAt(0, c);
@@ -310,6 +328,58 @@ void AudioFileProcessorWaveView::paintEvent(QPaintEvent * pe)
 		s_padding + 10,
 		tr("Sample length:") + " " + length_text
 	);
+}
+
+AudioFileProcessor* AudioFileProcessorWaveView::processor() const
+{
+	return static_cast<AudioFileProcessorView*>(parent())->castModel<AudioFileProcessor>();
+}
+
+void AudioFileProcessorWaveView::drawFades(QPainter& p, const QRect& area)
+{
+	const auto regionPixels = static_cast<float>(m_endFrameX - m_startFrameX);
+	m_fadeInX = m_startFrameX + static_cast<int>(processor()->fadeIn() * regionPixels);
+	m_fadeOutX = m_endFrameX - static_cast<int>(processor()->fadeOut() * regionPixels);
+
+	const int top = area.top();
+	const int bottom = area.bottom();
+	const int middle = (top + bottom) / 2;
+	const QColor color(255, 170, 60);
+
+	p.save();
+	const auto shade = [&p, &color, top, bottom, middle](int edgeX, int fullX)
+	{
+		if (edgeX == fullX) { return; }
+		const QPoint upper[] = {QPoint(edgeX, top), QPoint(fullX, top), QPoint(edgeX, middle)};
+		const QPoint lower[] = {QPoint(edgeX, bottom), QPoint(fullX, bottom), QPoint(edgeX, middle)};
+		p.setPen(Qt::NoPen);
+		p.setBrush(QColor(0, 0, 0, 140));
+		p.drawPolygon(upper, 3);
+		p.drawPolygon(lower, 3);
+		p.setPen(color);
+		p.drawLine(edgeX, middle, fullX, top);
+		p.drawLine(edgeX, middle, fullX, bottom);
+	};
+	shade(m_startFrameX, m_fadeInX);
+	shade(m_endFrameX, m_fadeOutX);
+	p.fillRect(m_fadeInX - 3, bottom - 5, 6, 6, color);
+	p.fillRect(m_fadeOutX - 3, bottom - 5, 6, 6, color);
+	p.restore();
+}
+
+void AudioFileProcessorWaveView::dragFade(int x)
+{
+	const int regionPixels = m_endFrameX - m_startFrameX;
+	if (regionPixels <= 0) { return; }
+
+	auto afp = processor();
+	const auto scale = static_cast<float>(regionPixels);
+	if (m_draggingType == DraggingType::FadeIn)
+	{
+		afp->setFades(static_cast<float>(x - m_startFrameX) / scale, afp->fadeOut());
+	}
+	else { afp->setFades(afp->fadeIn(), static_cast<float>(m_endFrameX - x) / scale); }
+	Engine::getSong()->setModified();
 }
 
 void AudioFileProcessorWaveView::updateGraph()

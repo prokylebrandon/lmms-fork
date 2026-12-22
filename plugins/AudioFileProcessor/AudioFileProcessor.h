@@ -32,6 +32,9 @@
 
 #include "Instrument.h"
 #include "Sample.h"
+#include "SampleProcessor.h"
+
+#include <atomic>
 #include "LmmsTypes.h"
 
 
@@ -78,6 +81,13 @@ public:
 	BoolModel & stutterModel() { return m_stutterModel; }
 	ComboBoxModel & interpolationModel() { return m_interpolationModel; }
 
+	const SampleToolSettings& toolSettings() const { return m_toolSettings; }
+	void setToolSettings(const SampleToolSettings& settings);
+	float fadeIn() const { return m_fadeIn.load(std::memory_order_relaxed); }
+	float fadeOut() const { return m_fadeOut.load(std::memory_order_relaxed); }
+	//! Fade lengths as fractions of the region between the start and end points
+	void setFades(float newFadeIn, float newFadeOut);
+
 
 public slots:
 	void setAudioFile(const QString& _audio_file, bool _rename = true);
@@ -95,6 +105,7 @@ private slots:
 signals:
 	void isPlaying( lmms::f_cnt_t _current_frame );
 	void sampleUpdated();
+	void toolsChanged();
 
 private:
 	Sample m_sample;
@@ -111,6 +122,18 @@ private:
 
 	f_cnt_t m_nextPlayStartPoint;
 	bool m_nextPlayBackwards;
+
+	void installSource(std::shared_ptr<const SampleBuffer> source,
+		std::shared_ptr<const SampleThumbnailCache> thumbnail);
+	void rebuildSample();
+	void updateFades();
+
+	std::shared_ptr<const SampleBuffer> m_sourceBuffer = SampleBuffer::emptyBuffer();
+	std::shared_ptr<const SampleThumbnailCache> m_sourceThumbnailCache;
+	SampleToolSettings m_toolSettings;
+	SampleToolSettings m_appliedToolSettings;
+	std::atomic<float> m_fadeIn{0.f};
+	std::atomic<float> m_fadeOut{0.f};
 } ;
 
 } // namespace lmms

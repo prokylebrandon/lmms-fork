@@ -28,6 +28,8 @@
 #include "InstrumentView.h"
 
 
+class QPushButton;
+
 namespace lmms
 {
 
@@ -53,6 +55,8 @@ public:
 protected slots:
 	void sampleUpdated();
 	void openAudioFile();
+	void refreshWaveform();
+	void showToolsMenu();
 
 protected:
 	virtual void dragEnterEvent(QDragEnterEvent* dee);
@@ -76,6 +80,7 @@ private:
 	AutomatableButtonGroup* m_loopGroup;
 	PixmapButton* m_stutterButton;
 	ComboBox* m_interpBox;
+	QPushButton* m_toolsButton;
 } ;
 
 } // namespace gui
