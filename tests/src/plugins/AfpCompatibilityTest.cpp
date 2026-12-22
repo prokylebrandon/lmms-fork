@@ -52,14 +52,14 @@ const char* expected;
 };
 
 const Case Cases[] = {
-{"defaults", false, "", ""},
-{"reversed_trimmed", false, "reversed=1 amp=150 sframe=0.1 eframe=0.9 lframe=0.1", ""},
-{"loop", false, "looped=1 sframe=0.1 eframe=0.6 lframe=0.25", ""},
-{"pingpong_sinc", false, "looped=2 eframe=0.6 lframe=0.25 interp=2", ""},
-{"stutter_zoh", false, "looped=1 stutter=1 eframe=0.7 interp=0", ""},
-{"legacy_attributes", false, "looped=1 sframe=0.2 eframe=0.5 lframe= interp=", ""},
-{"file", true, "amp=80", ""},
-{"file_reversed_loop", true, "reversed=1 looped=1 eframe=0.8 lframe=0.3", ""},
+{"defaults", false, "", "2f2ba2c972e7aa20137e26c83750b65d282e17e9e0d3aac59397bf20a188f9fa"},
+{"reversed_trimmed", false, "reversed=1 amp=150 sframe=0.1 eframe=0.9 lframe=0.1", "5fc1b9bbb9d1ac9ffe49e401872628b83a20e9c7eb349efc0fdad5fa1ce73bb0"},
+{"loop", false, "looped=1 sframe=0.1 eframe=0.6 lframe=0.25", "3259d8c3a9628a61c5e1074ea9a3b1a896b30e9b6ed1c54c62796e3fd2751543"},
+{"pingpong_sinc", false, "looped=2 eframe=0.6 lframe=0.25 interp=2", "9f0537e064416ec79f799045e840ee21ba3677a859581e13937ebef84b6dc6ad"},
+{"stutter_zoh", false, "looped=1 stutter=1 eframe=0.7 interp=0", "8f7e748434556beca975eaeb8aa4ae8e821c286b7e8c0d8e9a93c6b0b1c09920"},
+{"legacy_attributes", false, "looped=1 sframe=0.2 eframe=0.5 lframe= interp=", "f3353ba73605087bed960407cbd2e248459f7437bd5fa7b343bc67da95035158"},
+{"file", true, "amp=80", "56c401b75596674c4ee80543a39925dfe4787f8b542277337614848701c6894f"},
+{"file_reversed_loop", true, "reversed=1 looped=1 eframe=0.8 lframe=0.3", "1bd2bd4dda992028659999cfc0b4db00eac8bf2ca1cfa77afc308350220da9ba"},
 };
 
 QString embeddedSample()
