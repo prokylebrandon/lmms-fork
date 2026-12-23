@@ -27,6 +27,8 @@
 
 #include <atomic>
 #include <array>
+#include <atomic>
+#include <cstdint>
 #include <memory>
 
 #include <QString>
@@ -107,6 +109,17 @@ static void showMissingVstDialog();
 	QString errorSummary();
 
 	void processNextBuffer();
+
+	//! Whether edits and seeks are heard at once during playback. False gives the original LMMS behavior.
+	bool realtimePlayback() const { return m_realtimePlayback.load(std::memory_order_relaxed); }
+	void setRealtimePlayback(bool enabled) { m_realtimePlayback.store(enabled, std::memory_order_relaxed); }
+	//! Changes whenever the playhead is moved by anything other than a loop, or playback (re)starts
+	std::uint32_t seekStamp() const
+	{
+		return m_jumpCount.load(std::memory_order_acquire) - m_wrapCount.load(std::memory_order_acquire);
+	}
+	//! Changes whenever playback wraps around a loop
+	std::uint32_t wrapStamp() const { return m_wrapCount.load(std::memory_order_acquire); }
 
 	inline int getLoadingTrackCount() const
 	{
@@ -466,6 +479,10 @@ private:
 
 	const MidiClip* m_midiClipToPlay;
 	bool m_loopMidiClip;
+
+	std::atomic<bool> m_realtimePlayback{true};
+	std::atomic<std::uint32_t> m_jumpCount{0};
+	std::atomic<std::uint32_t> m_wrapCount{0};
 
 	VstSyncController m_vstSyncController;
     

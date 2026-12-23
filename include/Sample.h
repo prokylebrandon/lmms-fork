@@ -56,6 +56,13 @@ public:
 		auto backwards() const -> bool { return m_backwards; }
 
 		void setFrameIndex(int index) { m_frameIndex = index; }
+		//! Moves a state that is already playing, dropping what was read ahead from the old position
+		void seek(int index)
+		{
+			m_frameIndex = index;
+			m_bufferView = {};
+			m_resampler.reset();
+		}
 		void setBackwards(bool backwards) { m_backwards = backwards; }
 
 	private:

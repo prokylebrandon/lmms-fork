@@ -138,11 +138,17 @@ Song::Song() :
 		const auto onPositionJumped = [this, playMode = static_cast<PlayMode>(i)] {
 			// Only emit the signal when the song is actually playing and the active timeline jumps
 			// This prevents LFOs from changing phase when the user drags the timeline while paused
-			if (m_playing && m_playMode == playMode) { emit playbackPositionJumped(); }
+			if (m_playing && m_playMode == playMode)
+			{
+				m_jumpCount.fetch_add(1, std::memory_order_release);
+				emit playbackPositionJumped();
+			}
 		};
 
 		connect(&m_timelines[i], &Timeline::positionJumped, this, onPositionJumped);
 	}
+
+	setRealtimePlayback(ConfigManager::inst()->value("app", "legacyplayback", "0").toInt() == 0);
 
 	// Inform VST plugins if the user moved the play head
 	connect(this, &Song::playbackPositionJumped, this, [this](){ m_vstSyncController.setPlaybackJumped(true); }, Qt::DirectConnection);
@@ -287,6 +293,7 @@ void Song::processNextBuffer()
 		if (getPlayPos() < begin || getPlayPos() >= end)
 		{
 			getTimeline().setTicks(begin.getTicks());
+			m_wrapCount.fetch_add(1, std::memory_order_release);
 			return true;
 		}
 		return false;
@@ -571,6 +578,8 @@ void Song::playSong()
 
 	savePlayStartPosition();
 
+	m_jumpCount.fetch_add(1, std::memory_order_release);
+
 	emit playbackStateChanged();
 }
 
@@ -610,6 +619,8 @@ void Song::playPattern()
 
 	savePlayStartPosition();
 
+	m_jumpCount.fetch_add(1, std::memory_order_release);
+
 	emit playbackStateChanged();
 }
 
@@ -634,6 +645,8 @@ void Song::playMidiClip( const MidiClip* midiClipToPlay, bool loop )
 	}
 
 	savePlayStartPosition();
+
+	m_jumpCount.fetch_add(1, std::memory_order_release);
 
 	emit playbackStateChanged();
 }
@@ -680,6 +693,8 @@ void Song::togglePause()
 	{
 		m_playing = true;
 		m_paused = false;
+		// Pausing removed the notes, so the ones under the playhead have to be picked up again
+		m_jumpCount.fetch_add(1, std::memory_order_release);
 	}
 	else
 	{

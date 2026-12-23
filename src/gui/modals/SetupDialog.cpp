@@ -42,6 +42,7 @@
 #include "MidiSetupWidget.h"
 #include "ProjectJournal.h"
 #include "SetupDialog.h"
+#include "Song.h"
 #include "TabBar.h"
 #include "TabButton.h"
 #include "TimeLineWidget.h"
@@ -145,6 +146,7 @@ SetupDialog::SetupDialog(ConfigTab tab_to_open) :
 			"audioengine", "framesperaudiobuffer", QString::number(DEFAULT_BUFFER_SIZE)).toInt()),
 	m_mixSanitization(ConfigManager::inst()->value(
 			"audioengine", "sanitizemix", "1").toInt()),
+	m_legacyPlayback(ConfigManager::inst()->value("app", "legacyplayback", "0").toInt()),
 	m_sampleRate(ConfigManager::inst()->value(
 			"audioengine", "samplerate").toInt()),
 	m_midiAutoQuantize(ConfigManager::inst()->value(
@@ -691,6 +693,11 @@ SetupDialog::SetupDialog(ConfigTab tab_to_open) :
 	enableMixSanitizationCheckbox->setToolTip(tr("Provides protection from any plugins or tracks that generate "
 												 "corrupted audio, but may negatively impact performance."));
 
+	const auto legacyPlaybackCheckbox = addCheckBox(tr("Legacy sample playback and seeking"),
+		otherBox, otherBoxLayout, m_legacyPlayback, SLOT(toggleLegacyPlayback(bool)), false);
+	legacyPlaybackCheckbox->setToolTip(tr("Use the original LMMS behavior: some edits are only heard when "
+		"a sound starts again, and notes are not picked up partway after moving the playhead."));
+
 	// Audio layout ordering.
 	audio_layout->addWidget(audioInterfaceBox);
 	audio_layout->addWidget(as_w);
@@ -1023,6 +1030,8 @@ void SetupDialog::accept()
 					QString::number(m_sideBarOnRight));
 	ConfigManager::inst()->setValue("ui", "letpreviewsfinish",
 					QString::number(m_letPreviewsFinish));
+	ConfigManager::inst()->setValue("app", "legacyplayback", QString::number(m_legacyPlayback));
+	Engine::getSong()->setRealtimePlayback(!m_legacyPlayback);
 	ConfigManager::inst()->setValue("app", "sololegacybehavior",
 					QString::number(m_soloLegacyBehavior));
 	ConfigManager::inst()->setValue("ui", "trackdeletionwarning",
@@ -1278,6 +1287,14 @@ void SetupDialog::toggleDisableAutoQuit(bool enabled)
 {
 	m_disableAutoQuit = enabled;
 }
+
+void SetupDialog::toggleLegacyPlayback(bool enabled)
+{
+	m_legacyPlayback = enabled;
+}
+
+
+
 
 void SetupDialog::toggleMixSanitization(bool enabled)
 {

@@ -143,7 +143,9 @@ bool SampleTrack::play( const TimePos & _start, const f_cnt_t _frames,
 	for (const auto& clip : clips)
 	{
 		auto st = dynamic_cast<SampleClip*>(clip);
-		if( !st->isMuted() )
+		// A muted clip still gets a handle in real-time mode, so that unmuting it is heard at once
+		const bool realtime = Engine::getSong()->realtimePlayback();
+		if (!st->isMuted() || (realtime && !st->isRecord()))
 		{
 			PlayHandle* handle;
 			if( st->isRecord() )
@@ -159,6 +161,12 @@ bool SampleTrack::play( const TimePos & _start, const f_cnt_t _frames,
 			{
 				auto smpHandle = new SamplePlayHandle(st);
 				smpHandle->setPatternTrack(pattern_track);
+				// fade in when starting partway through, to avoid a click
+				if (realtime && _clip_num < 0 && _start > st->startPosition()
+					&& _start > st->startPosition() + st->startTimeOffset())
+				{
+					smpHandle->fadeInNextPeriod();
+				}
 				handle = smpHandle;
 			}
 			handle->setOffset( _offset );

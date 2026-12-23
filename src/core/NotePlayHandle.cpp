@@ -181,27 +181,109 @@ void NotePlayHandle::setPanning( panning_t panning )
 void NotePlayHandle::applyClipLevels(SampleFrame* buffer, f_cnt_t frames)
 {
 	auto& clip = m_clipPlayback;
-	if (clip.gain == 1.f && clip.fadeIn <= 0.0 && clip.fadeOut <= 0.0) { return; }
-
 	const double ticksPerFrame = 1.0 / Engine::framesPerTick();
+	const bool unity = clip.gain == 1.f && clip.fadeIn <= 0.0 && clip.fadeOut <= 0.0;
+
 	// The master note of a chord has no audio of its own, but its position still advances
-	if (buffer)
+	if (buffer && (clip.ramp || !unity))
 	{
+		const auto levelAt = [](double tick, float gain, double fadeIn, double fadeOut, double length)
+		{
+			double level = gain;
+			if (fadeIn > 0.0 && tick < fadeIn) { level *= std::max(0.0, tick) / fadeIn; }
+			if (fadeOut > 0.0 && tick > length - fadeOut) { level *= std::max(0.0, length - tick) / fadeOut; }
+			return level;
+		};
+
 		const auto first = noteOffset();
 		for (f_cnt_t frame = 0; frame < frames; ++frame)
 		{
 			const double tick = clip.tick + frame * ticksPerFrame;
-			double level = clip.gain;
-			if (clip.fadeIn > 0.0 && tick < clip.fadeIn) { level *= std::max(0.0, tick) / clip.fadeIn; }
-			if (clip.fadeOut > 0.0 && tick > clip.length - clip.fadeOut)
+			double level = levelAt(tick, clip.gain, clip.fadeIn, clip.fadeOut, clip.length);
+			if (clip.ramp)
 			{
-				level *= std::max(0.0, clip.length - tick) / clip.fadeOut;
+				const double previous = levelAt(tick, clip.previousGain, clip.previousFadeIn,
+					clip.previousFadeOut, clip.previousLength);
+				level = previous + (level - previous) * (frame + 1) / frames;
 			}
 			buffer[first + frame][0] *= static_cast<float>(level);
 			buffer[first + frame][1] *= static_cast<float>(level);
 		}
+		clip.ramp = false;
 	}
+	// Advances even at unity, so that a fade added while the note sounds lands in the right place
 	clip.tick += frames * ticksPerFrame;
+}
+
+
+
+
+void NotePlayHandle::updateClipLevels(float gain, double fadeIn, double fadeOut, double length,
+	const std::shared_ptr<Instrument>& instrument)
+{
+	auto& clip = m_clipPlayback;
+	if (clip.gain != gain || clip.fadeIn != fadeIn || clip.fadeOut != fadeOut || clip.length != length)
+	{
+		if (!clip.ramp)
+		{
+			clip.previousGain = clip.gain;
+			clip.previousFadeIn = clip.fadeIn;
+			clip.previousFadeOut = clip.fadeOut;
+			clip.previousLength = clip.length;
+			clip.ramp = true;
+		}
+		clip.gain = gain;
+		clip.fadeIn = fadeIn;
+		clip.fadeOut = fadeOut;
+		clip.length = length;
+	}
+	clip.instrument = instrument;
+
+	for (auto subNote : m_subNotes)
+	{
+		subNote->updateClipLevels(gain, fadeIn, fadeOut, length, instrument);
+	}
+}
+
+
+
+
+void NotePlayHandle::updateFromNote(const Note& note)
+{
+	auto& clip = m_clipPlayback;
+	const bool volumeChanged = clip.volume != note.getVolume();
+	const bool panningChanged = clip.panning != note.getPanning();
+	if (!volumeChanged && !panningChanged) { return; }
+	clip.volume = note.getVolume();
+	clip.panning = note.getPanning();
+
+	const auto apply = [&](NotePlayHandle* handle)
+	{
+		if (volumeChanged) { handle->setVolume(note.getVolume()); }
+		if (panningChanged) { handle->setPanning(note.getPanning()); }
+	};
+	apply(this);
+	for (auto subNote : m_subNotes) { apply(subNote); }
+}
+
+
+
+
+bool NotePlayHandle::isStaleAfterJump() const
+{
+	const auto song = Engine::getSong();
+	// Step notes are one-shots: they keep ringing when a loop wraps around
+	return m_clipPlayback.seekStamp != song->seekStamp()
+		|| (Note::type() != Note::Type::Step && m_clipPlayback.wrapStamp != song->wrapStamp());
+}
+
+
+
+
+void NotePlayHandle::detachFromClip()
+{
+	m_clipPlayback.clip = nullptr;
+	noteOff(0);
 }
 
 
@@ -232,6 +314,12 @@ void NotePlayHandle::play( SampleFrame* _working_buffer )
 	if (m_pendingRelease) { noteOff(); }
 
 	lock();
+
+	// A note left behind by the playhead makes way for the one that belongs at the new position
+	if (m_clipPlayback.clip && Engine::getSong()->realtimePlayback() && isStaleAfterJump())
+	{
+		detachFromClip();
+	}
 
 	// Don't play the note if it falls outside of the user defined key range
 	// TODO: handle the range check by Microtuner, and if the key becomes "not mapped", save the current frequency

@@ -30,6 +30,8 @@
 #include "Note.h"
 
 #include <algorithm>
+#include <atomic>
+#include <cstdint>
 #include <memory>
 
 
@@ -128,23 +130,37 @@ public:
 	void removeClipInstrument();
 
 	//! Volume of this clip only, 1 is unchanged
-	float clipGain() const { return m_clipGain; }
+	float clipGain() const { return m_clipGain.load(std::memory_order_relaxed); }
 	void setClipGain(float gain)
 	{
-		m_clipGain = std::clamp(gain, 0.f, 2.f);
+		m_clipGain.store(std::clamp(gain, 0.f, 2.f), std::memory_order_relaxed);
 		emit dataChanged();
 	}
-	int fadeInTicks() const { return m_fadeInTicks; }
-	int fadeOutTicks() const { return m_fadeOutTicks; }
+	int fadeInTicks() const { return m_fadeInTicks.load(std::memory_order_relaxed); }
+	int fadeOutTicks() const { return m_fadeOutTicks.load(std::memory_order_relaxed); }
 	void setFadeTicks(int fadeIn, int fadeOut)
 	{
-		m_fadeInTicks = std::max(0, fadeIn);
-		m_fadeOutTicks = std::max(0, fadeOut);
+		m_fadeInTicks.store(std::max(0, fadeIn), std::memory_order_relaxed);
+		m_fadeOutTicks.store(std::max(0, fadeOut), std::memory_order_relaxed);
 		emit dataChanged();
 	}
 	//! Whether a note cut off by the clip's start carries on there instead of starting over
 	bool keepsSamplePosition() const { return m_keepsSamplePosition; }
 	void setKeepsSamplePosition(bool keeps) { m_keepsSamplePosition = keeps; }
+
+
+	//! What the playing notes were last matched against. A change means notes may have to be
+	//! picked up partway through. Only the audio thread uses it.
+	struct PlayState
+	{
+		std::uint32_t seek = 0;
+		std::uint32_t wrap = 0;
+		int origin = -1;
+		int length = -1;
+		const Instrument* instrument = nullptr;
+		bool operator==(const PlayState&) const = default;
+	};
+	PlayState& playState() { return m_playState; }
 
 
 	gui::ClipView * createView( gui::TrackView * _tv ) override;
@@ -190,9 +206,10 @@ private:
 	int m_steps;
 
 	std::shared_ptr<Instrument> m_clipInstrument;
-	float m_clipGain = 1.f;
-	int m_fadeInTicks = 0;
-	int m_fadeOutTicks = 0;
+	std::atomic<float> m_clipGain{1.f};
+	std::atomic<int> m_fadeInTicks{0};
+	std::atomic<int> m_fadeOutTicks{0};
+	PlayState m_playState;
 	bool m_keepsSamplePosition = false;
 	void setClipInstrument(std::shared_ptr<Instrument> instrument);
 	void restoreClipInstrument(const QDomElement& settings);

@@ -114,6 +114,11 @@ public:
 		return std::nullopt;
 	}
 
+	//! Whether sounding notes should follow edits to their clip and moves of the playhead
+	virtual bool followsPlayhead() const { return false; }
+	//! Whether a note can be started partway through its sound
+	virtual bool canStartMidNote() const { return false; }
+
 	//! Sets the fades reported by clipWaveform(), as fractions of the start-to-end region
 	virtual void setClipFades(float fadeIn, float fadeOut) {}
 

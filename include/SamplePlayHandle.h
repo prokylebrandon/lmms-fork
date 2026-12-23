@@ -67,13 +67,27 @@ public:
 		m_doneMayReturnTrue = _enable;
 	}
 
+	void fadeInNextPeriod() { m_fadeInPending = true; }
+
 	void setPatternTrack(PatternTrack* pt)
 	{
 		m_patternTrack = pt;
 	}
 
 private:
+	//! Applies moves and resizes of the clip to the playback in progress
+	void followClip(f_cnt_t framesPerPeriod);
+
 	Sample::PlaybackState m_state;
+	SampleClip* m_clip = nullptr;
+	//! The clip's geometry as of the last time this handle was matched to it
+	int m_clipStart = 0;
+	int m_clipLength = 0;
+	int m_clipOffsetFrames = 0;
+	bool m_started = false;
+	bool m_followingClip = false;
+	bool m_leftClip = false;
+	bool m_fadeInPending = false;
 	f_cnt_t m_frame = 0;
 	Sample* m_sample = nullptr;
 	Track* m_track = nullptr;

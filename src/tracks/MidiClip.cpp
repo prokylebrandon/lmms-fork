@@ -111,9 +111,9 @@ MidiClip::MidiClip( const MidiClip& other ) :
 	}
 
 	init();
-	m_clipGain = other.m_clipGain;
-	m_fadeInTicks = other.m_fadeInTicks;
-	m_fadeOutTicks = other.m_fadeOutTicks;
+	m_clipGain = other.clipGain();
+	m_fadeInTicks = other.fadeInTicks();
+	m_fadeOutTicks = other.fadeOutTicks();
 	m_keepsSamplePosition = other.m_keepsSamplePosition;
 	if (other.m_clipInstrument)
 	{

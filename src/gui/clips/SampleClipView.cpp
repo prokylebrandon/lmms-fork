@@ -171,7 +171,7 @@ void SampleClipView::mouseReleaseEvent(QMouseEvent *_me)
 	if( _me->button() == Qt::MiddleButton && !_me->modifiers() )
 	{
 		auto sClip = dynamic_cast<SampleClip*>(getClip());
-		if( sClip )
+		if (sClip && !Engine::getSong()->realtimePlayback())
 		{
 			sClip->playbackPositionChanged();
 		}

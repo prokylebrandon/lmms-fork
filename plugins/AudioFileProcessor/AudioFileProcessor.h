@@ -63,6 +63,10 @@ public:
 
 	auto beatLen(NotePlayHandle* note) const -> f_cnt_t override;
 
+	bool followsPlayhead() const override { return true; }
+	// Stutter mode carries its position from note to note, so it cannot be derived from the playhead
+	bool canStartMidNote() const override { return !m_stutterModel.value(); }
+
 	float desiredReleaseTimeMs() const override
 	{
 		return 3.f;

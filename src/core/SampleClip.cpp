@@ -59,12 +59,12 @@ SampleClip::SampleClip(Track* _track, Sample sample, bool isPlaying):
 	connect(Engine::getSong(), &Song::playbackPositionJumped,
 			this, &SampleClip::playbackPositionChanged, Qt::DirectConnection);
 	//care about mute Clips
-	connect( this, SIGNAL(dataChanged()), this, SLOT(playbackPositionChanged()));
+	connect(this, &SampleClip::dataChanged, this, &SampleClip::restartPlaybackIfLegacy);
 	//care about mute track
 	connect( getTrack()->getMutedModel(), SIGNAL(dataChanged()),
-			this, SLOT(playbackPositionChanged()), Qt::DirectConnection );
+			this, SLOT(restartPlaybackIfLegacy()), Qt::DirectConnection );
 	//care about Clip position
-	connect( this, SIGNAL(positionChanged()), this, SLOT(updateTrackClips()));
+	connect(this, &SampleClip::positionChanged, this, &SampleClip::updateTrackClipsIfLegacy);
 
 	updateTrackClips();
 }
@@ -97,12 +97,12 @@ SampleClip::SampleClip(const SampleClip& orig) :
 	connect(Engine::getSong(), &Song::playbackPositionJumped,
 			this, &SampleClip::playbackPositionChanged, Qt::DirectConnection);
 	//care about mute Clips
-	connect( this, SIGNAL(dataChanged()), this, SLOT(playbackPositionChanged()));
+	connect(this, &SampleClip::dataChanged, this, &SampleClip::restartPlaybackIfLegacy);
 	//care about mute track
 	connect( getTrack()->getMutedModel(), SIGNAL(dataChanged()),
-			this, SLOT(playbackPositionChanged()), Qt::DirectConnection );
+			this, SLOT(restartPlaybackIfLegacy()), Qt::DirectConnection );
 	//care about Clip position
-	connect( this, SIGNAL(positionChanged()), this, SLOT(updateTrackClips()));
+	connect(this, &SampleClip::positionChanged, this, &SampleClip::updateTrackClipsIfLegacy);
 
 	updateTrackClips();
 }
@@ -194,6 +194,8 @@ void SampleClip::toggleRecord()
 {
 	m_recordModel.setValue( !m_recordModel.value() );
 	emit dataChanged();
+	// recording and playing need different handles, so this one does restart
+	if (Engine::getSong()->realtimePlayback()) { playbackPositionChanged(); }
 }
 
 
@@ -204,6 +206,22 @@ void SampleClip::playbackPositionChanged()
 	Engine::audioEngine()->removePlayHandlesOfTypes( getTrack(), PlayHandle::Type::SamplePlayHandle );
 	auto st = dynamic_cast<SampleTrack*>(getTrack());
 	if (st) { st->setPlayingClips( false ); }
+}
+
+
+
+
+void SampleClip::restartPlaybackIfLegacy()
+{
+	if (!Engine::getSong()->realtimePlayback()) { playbackPositionChanged(); }
+}
+
+
+
+
+void SampleClip::updateTrackClipsIfLegacy()
+{
+	if (!Engine::getSong()->realtimePlayback()) { updateTrackClips(); }
 }
 
 

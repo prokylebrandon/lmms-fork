@@ -715,6 +715,11 @@ bool InstrumentTrack::play( const TimePos & _start, const f_cnt_t _frames,
 	}
 	const float frames_per_tick = Engine::framesPerTick();
 
+	const auto song = Engine::getSong();
+	const bool realtime = song->realtimePlayback() && m_instrument->followsPlayhead();
+	// Keep the notes that are already sounding up to date, even where no clip starts anything now
+	if (realtime) { followClips(_start, _offset, _clip_num); }
+
 	clipVector clips;
 	class PatternTrack * pattern_track = nullptr;
 	if( _clip_num >= 0 )
@@ -754,12 +759,30 @@ bool InstrumentTrack::play( const TimePos & _start, const f_cnt_t _frames,
 		// A MIDI clip playing in the Piano Roll window will always play
 		if (c == nullptr || (Engine::getSong()->playMode() != Song::PlayMode::MidiClip && clip->isMuted()))
 		{
+			// forget what was matched, so that unmuting picks the notes up again
+			if (c) { c->playState() = {}; }
 			continue;
 		}
 		TimePos cur_start = _start;
 		if( _clip_num < 0 )
 		{
 			cur_start -= c->startPosition() + c->startTimeOffset();
+		}
+
+		// After a seek, or an edit that moves the clip under the playhead, also start the notes that
+		// should already be sounding
+		bool chase = false;
+		const int clipEdge = -static_cast<int>(c->startTimeOffset());
+		const auto source = c->clipInstrument() ? c->clipInstrument() : m_instrument;
+		if (realtime && source->canStartMidNote() && !isArpeggioEnabled()
+			&& static_cast<int>(cur_start) >= clipEdge
+			&& static_cast<int>(cur_start) < static_cast<int>(c->length()) + clipEdge)
+		{
+			const auto state = MidiClip::PlayState{song->seekStamp(), song->wrapStamp(),
+				static_cast<int>(c->startPosition() + c->startTimeOffset()),
+				static_cast<int>(c->length()), c->clipInstrument()};
+			chase = state != c->playState();
+			c->playState() = state;
 		}
 
 		// get all notes from the given clip...
@@ -770,7 +793,7 @@ bool InstrumentTrack::play( const TimePos & _start, const f_cnt_t _frames,
 		// very effective algorithm for playing notes that are
 		// posated within the current sample-frame
 
-		if( cur_start > 0 )
+		if( cur_start > 0 && !chase )
 		{
 			// skip notes which end before start-bar
 			while( nit != notes.end() && ( *nit )->endPos() < cur_start )
@@ -783,8 +806,16 @@ bool InstrumentTrack::play( const TimePos & _start, const f_cnt_t _frames,
 		{
 			const auto currentNote = *nit;
 			// Skip any notes note at the current time pos or not overlapping with the start.
-			if (!(currentNote->pos() == cur_start
-				|| (cur_start == -c->startTimeOffset() && (*nit)->pos() < cur_start && (*nit)->endPos() > cur_start)))
+			const bool starts = currentNote->pos() == cur_start
+				|| (cur_start == -c->startTimeOffset() && (*nit)->pos() < cur_start && (*nit)->endPos() > cur_start);
+			const bool isStep = currentNote->type() == Note::Type::Step;
+			const bool resumes = !starts && chase && currentNote->pos() < cur_start
+				&& (isStep
+					// steps cut off by the clip's start are never heard
+					? c->keepsSamplePosition() || static_cast<int>(currentNote->pos()) >= clipEdge
+					: currentNote->endPos() > cur_start)
+				&& !isSounding(c, currentNote);
+			if (!starts && !resumes)
 			{
 				++nit;
 				continue;
@@ -808,13 +839,50 @@ bool InstrumentTrack::play( const TimePos & _start, const f_cnt_t _frames,
 			playback.fadeIn = c->fadeInTicks();
 			playback.fadeOut = c->fadeOutTicks();
 			playback.gain = c->clipGain();
-			if (c->keepsSamplePosition())
+			// A note cut by the clip's start either carries on there or starts over there
+			const int soundStart = c->keepsSamplePosition()
+				? static_cast<int>(currentNote->pos())
+				: std::max(static_cast<int>(currentNote->pos()), clipEdge);
+			playback.skipTicks = std::max(0, static_cast<int>(cur_start) - soundStart);
+			if (realtime)
 			{
-				playback.skipTicks = std::max(0, static_cast<int>(cur_start) - static_cast<int>(currentNote->pos()));
+				playback.clip = c;
+				playback.note = currentNote;
+				playback.seekStamp = song->seekStamp();
+				playback.wrapStamp = song->wrapStamp();
+				playback.origin = static_cast<int>(c->startPosition() + c->startTimeOffset());
+				playback.end = static_cast<int>(currentNote->endPos()) - noteOverlap;
+				playback.volume = currentNote->getVolume();
+				playback.panning = currentNote->getPanning();
+				// fade in over one period instead of clicking in partway through a waveform
+				if (resumes && playback.skipTicks > 0.0)
+				{
+					playback.ramp = true;
+					playback.previousGain = 0.f;
+					playback.previousLength = playback.length;
+				}
 			}
+			const double skipTicks = playback.skipTicks;
 			notePlayHandle->setClipPlayback(std::move(playback));
 			// A step note gets its length from the sample, so ask again now that the clip's sample is known
 			if (c->clipInstrument() && noteFrames <= 0) { notePlayHandle->setFrames(0); }
+			if (realtime && isStep)
+			{
+				const auto fullLength = notePlayHandle->frames();
+				notePlayHandle->setStepFrames(fullLength);
+				if (resumes)
+				{
+					const auto skipped = static_cast<f_cnt_t>(skipTicks * frames_per_tick);
+					if (skipped >= fullLength)
+					{
+						// this one-shot has already finished at the playhead
+						NotePlayHandlePool.destroy(notePlayHandle);
+						++nit;
+						continue;
+					}
+					notePlayHandle->setFrames(fullLength - skipped);
+				}
+			}
 			// are we playing global song?
 			if( _clip_num < 0 )
 			{
@@ -830,6 +898,80 @@ bool InstrumentTrack::play( const TimePos & _start, const f_cnt_t _frames,
 	}
 	unlock();
 	return played_a_note;
+}
+
+
+
+
+void InstrumentTrack::followClips(const TimePos& start, const f_cnt_t offset, int clipNum)
+{
+	const bool clipsCanMute = Engine::getSong()->playMode() != Song::PlayMode::MidiClip;
+	const double framesPerTick = Engine::framesPerTick();
+	const auto& clips = getClips();
+
+	for (auto handle : m_processHandles)
+	{
+		const auto& playback = handle->clipPlayback();
+		if (!playback.clip) { continue; }
+
+		const auto found = std::find(clips.begin(), clips.end(), playback.clip);
+		if (found == clips.end()) { continue; }
+		const auto clip = static_cast<MidiClip*>(*found);
+
+		// A moved clip takes its sound with it. The chase in play() starts it again in the right place.
+		const int origin = static_cast<int>(clip->startPosition() + clip->startTimeOffset());
+		if (origin != playback.origin)
+		{
+			handle->detachFromClip();
+			continue;
+		}
+
+		const bool muted = clipsCanMute && clip->isMuted();
+		handle->updateClipLevels(muted ? 0.f : clip->clipGain(), clip->fadeInTicks(), clip->fadeOutTicks(),
+			static_cast<int>(clip->length()), clip->sharedClipInstrument());
+
+		const auto& notes = clip->notes();
+		const auto note = std::find(notes.begin(), notes.end(), playback.note);
+		if (note == notes.end()) { continue; }
+		handle->updateFromNote(**note);
+
+		if (handle->isReleased()) { continue; }
+		if (handle->Note::type() == Note::Type::Step)
+		{
+			// The sample or its pitch may have changed, and with it how long the one-shot lasts
+			const auto source = clip->clipInstrument() ? clip->clipInstrument() : m_instrument;
+			if (!source->canStartMidNote()) { continue; }
+			const auto length = beatLen(handle);
+			if (length == playback.stepFrames) { continue; }
+			const auto skipped = static_cast<f_cnt_t>(playback.skipTicks * framesPerTick);
+			handle->setStepFrames(length);
+			handle->setFrames(length > skipped ? length - skipped : 1);
+		}
+		else
+		{
+			const int end = std::min(static_cast<int>((*note)->endPos()),
+				static_cast<int>(clip->length()) - static_cast<int>(clip->startTimeOffset()));
+			// only for the clip being played at this tick, whose position is known
+			const int position = static_cast<int>(start) - (clipNum < 0 ? origin : 0);
+			if (end == playback.end || (clipNum >= 0 && clip != getClip(clipNum))) { continue; }
+			handle->setClipEnd(end);
+			const auto played = handle->totalFramesPlayed();
+			const auto remaining = static_cast<f_cnt_t>(std::max(0, end - position) * framesPerTick);
+			handle->setFrames(std::max<f_cnt_t>(1, played + (played > 0 ? offset : 0) + remaining));
+		}
+	}
+}
+
+
+
+
+bool InstrumentTrack::isSounding(const MidiClip* clip, const Note* note) const
+{
+	return std::any_of(m_processHandles.begin(), m_processHandles.end(), [&](const NotePlayHandle* handle)
+	{
+		const auto& playback = handle->clipPlayback();
+		return playback.clip == clip && playback.note == note && !handle->isStaleAfterJump();
+	});
 }
 
 

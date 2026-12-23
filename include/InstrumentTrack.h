@@ -47,6 +47,7 @@ namespace lmms
 
 
 class Instrument;
+class MidiClip;
 class DataFile;
 
 namespace gui
@@ -295,6 +296,11 @@ protected slots:
 
 
 private:
+	//! Carries edits to the clips over to the notes already sounding from them
+	void followClips(const TimePos& start, const f_cnt_t offset, int clipNum);
+	//! Whether a note from this clip is already playing at the current position
+	bool isSounding(const MidiClip* clip, const Note* note) const;
+
 	void processCCEvent(int controller);
 
 	MidiPort m_midiPort;

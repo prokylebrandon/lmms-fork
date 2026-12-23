@@ -78,6 +78,8 @@ public:
 	void setSampleStartFrame( f_cnt_t startFrame );
 	void setSamplePlayLength( f_cnt_t length );
 	void setStartTimeOffset(const TimePos& startTimeOffset) override;
+	//! The start offset in frames, which unlike the offset in ticks does not change with the tempo
+	int startFrameOffset() const { return m_startFrameOffset; }
 	gui::ClipView * createView( gui::TrackView * _tv ) override;
 
 
@@ -96,6 +98,11 @@ public slots:
 	void playbackPositionChanged();
 	void updateTrackClips();
 	void tempoChanged();
+
+private slots:
+	// These restart playback in legacy mode. Otherwise the playing handle follows the change itself.
+	void restartPlaybackIfLegacy();
+	void updateTrackClipsIfLegacy();
 
 protected:
 	SampleClip( const SampleClip& orig );

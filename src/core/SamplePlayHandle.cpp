@@ -28,6 +28,7 @@
 #include "Engine.h"
 #include "PatternTrack.h"
 #include "SampleClip.h"
+#include "Song.h"
 #include "SampleTrack.h"
 
 namespace lmms
@@ -59,6 +60,10 @@ SamplePlayHandle::SamplePlayHandle( SampleClip* clip ) :
 	SamplePlayHandle(&clip->sample(), false)
 {
 	m_track = clip->getTrack();
+	m_clip = clip;
+	m_clipStart = clip->startPosition();
+	m_clipLength = clip->length();
+	m_clipOffsetFrames = clip->startFrameOffset();
 	setAudioBusHandle(((SampleTrack *)clip->getTrack())->audioBusHandle());
 }
 
@@ -80,8 +85,14 @@ SamplePlayHandle::~SamplePlayHandle()
 void SamplePlayHandle::play( SampleFrame* buffer )
 {
 	const f_cnt_t fpp = Engine::audioEngine()->framesPerPeriod();
+	const auto song = Engine::getSong();
+	const bool realtime = m_clip && song->realtimePlayback();
+
+	m_followingClip = realtime && !m_patternTrack && song->playMode() == Song::PlayMode::Song && song->isPlaying();
+	if (m_followingClip) { followClip(fpp); }
+
 	//play( 0, _try_parallelizing );
-	if( framesDone() >= totalFrames() )
+	if (m_leftClip || framesDone() >= totalFrames())
 	{
 		zeroSampleFrames(buffer, fpp);
 		return;
@@ -91,25 +102,41 @@ void SamplePlayHandle::play( SampleFrame* buffer )
 	f_cnt_t frames = fpp;
 
 	// apply offset for the first period
-	if( framesDone() == 0 )
+	if (!m_started)
 	{
 		zeroSampleFrames(buffer, offset());
 		workingBuffer += offset();
 		frames -= offset();
+		m_started = true;
 	}
 
-	if( !( m_track && m_track->isMuted() )
-				&& !(m_patternTrack && m_patternTrack->isMuted()))
+	const bool muted = (m_track && m_track->isMuted())
+		|| (m_patternTrack && m_patternTrack->isMuted());
+	const bool clipMuted = realtime && m_clip->isMuted();
+
+	// In real-time mode a muted sample keeps running, so that unmuting it is in step with the playhead
+	if (!muted || realtime)
 	{
 /*		StereoVolumeVector v =
 			{ { m_volumeModel->value() / DefaultVolume,
 				m_volumeModel->value() / DefaultVolume } };*/
 		// SamplePlayHandle always plays the sample at its original pitch;
 		// it is used only for previews, SampleTracks and the metronome.
-		if (!m_sample->play(workingBuffer, &m_state, frames))
+		if (!m_sample->play(workingBuffer, &m_state, frames) || muted || clipMuted)
 		{
 			zeroSampleFrames(workingBuffer, frames);
 		}
+	}
+
+	if (m_fadeInPending)
+	{
+		for (f_cnt_t frame = 0; frame < frames; ++frame)
+		{
+			const float level = static_cast<float>(frame + 1) / static_cast<float>(frames);
+			workingBuffer[frame][0] *= level;
+			workingBuffer[frame][1] *= level;
+		}
+		m_fadeInPending = false;
 	}
 
 	m_frame += frames;
@@ -118,9 +145,66 @@ void SamplePlayHandle::play( SampleFrame* buffer )
 
 
 
+void SamplePlayHandle::followClip(f_cnt_t framesPerPeriod)
+{
+	const auto& timeline = Engine::getSong()->getTimeline(Song::PlayMode::Song);
+	const double framesPerTick = Engine::framesPerTick();
+	// The timeline already points past this period. Find the tick of the first frame written here.
+	const double now = timeline.ticks() + (static_cast<double>(timeline.frameOffset())
+		- static_cast<double>(framesPerPeriod)
+		+ static_cast<double>(m_started ? 0 : offset())) / framesPerTick;
+
+	const int clipStart = m_clip->startPosition();
+	const int clipLength = m_clip->length();
+	const int clipEnd = clipStart + clipLength;
+	const double origin = clipStart + static_cast<int>(m_clip->startTimeOffset());
+
+	const auto leave = [this]
+	{
+		m_leftClip = true;
+		// lets the track start the clip again if the playhead comes to it
+		m_clip->setIsPlaying(false);
+	};
+
+	// the tolerance covers rounding between ticks and frames
+	if (now >= clipEnd || now < clipStart - 1) { return leave(); }
+
+	const int offsetFrames = m_clip->startFrameOffset();
+	const bool moved = clipStart != m_clipStart || offsetFrames != m_clipOffsetFrames;
+	if (!moved && clipLength == m_clipLength) { return; }
+	m_clipStart = clipStart;
+	m_clipLength = clipLength;
+	m_clipOffsetFrames = offsetFrames;
+
+	const double sourceFramesPerTick = Engine::framesPerTick(m_sample->sampleRate());
+	const int endFrame = static_cast<int>(std::clamp((clipEnd - origin) * sourceFramesPerTick,
+		0.0, static_cast<double>(m_sample->sampleSize())));
+	const bool ranOut = framesDone() >= totalFrames();
+
+	if (moved || (ranOut && endFrame > m_sample->endFrame()))
+	{
+		const double position = (now - origin) * sourceFramesPerTick;
+		// the clip now starts later than the playhead
+		if (position < -sourceFramesPerTick) { return leave(); }
+		const int startFrame = std::clamp(static_cast<int>(position), 0, endFrame);
+		m_sample->setStartFrame(startFrame);
+		m_sample->setEndFrame(endFrame);
+		m_state.seek(startFrame);
+		m_frame = 0;
+		m_fadeInPending = true;
+	}
+	else { m_sample->setEndFrame(std::max(endFrame, m_sample->startFrame())); }
+}
+
+
+
+
 bool SamplePlayHandle::isFinished() const
 {
-	return framesDone() >= totalFrames() && m_doneMayReturnTrue == true;
+	// While following a clip the handle stays until the playhead leaves it, so that lengthening or
+	// moving the clip can bring the sound back without a new handle
+	const bool done = m_followingClip ? m_leftClip : framesDone() >= totalFrames();
+	return done && m_doneMayReturnTrue;
 }
 
 

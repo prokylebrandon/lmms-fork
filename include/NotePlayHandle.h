@@ -279,10 +279,40 @@ public:
 		double fadeOut = 0.0;
 		double skipTicks = 0.0; //!< How far into its sound the note starts
 		float gain = 1.f;
+
+		// Set only for notes that follow their clip while sounding. The pointers identify the clip and
+		// note; they are dereferenced only after being found again on the track.
+		const void* clip = nullptr;
+		const Note* note = nullptr;
+		std::uint32_t seekStamp = 0;
+		std::uint32_t wrapStamp = 0;
+		int origin = 0;          //!< Clip position plus its start offset, in ticks
+		int end = 0;             //!< Where the note stops, in ticks from the origin
+		f_cnt_t stepFrames = 0;  //!< Full length of a step note
+		volume_t volume = 0;
+		panning_t panning = 0;
+
+		// The levels in use before the latest change, faded out over one period to avoid clicks
+		bool ramp = false;
+		float previousGain = 1.f;
+		double previousFadeIn = 0.0;
+		double previousFadeOut = 0.0;
+		double previousLength = 0.0;
 	};
 
 	const ClipPlayback& clipPlayback() const { return m_clipPlayback; }
 	void setClipPlayback(ClipPlayback clipPlayback) { m_clipPlayback = std::move(clipPlayback); }
+	//! Takes over the clip's current levels and sample settings, for this note and its chord or arpeggio notes
+	void updateClipLevels(float gain, double fadeIn, double fadeOut, double length,
+		const std::shared_ptr<Instrument>& instrument);
+	//! Applies edits made to the note this one was started from
+	void updateFromNote(const Note& note);
+	//! Whether the playhead has moved away from under this note since it was started
+	bool isStaleAfterJump() const;
+	//! Releases the note and stops following the clip
+	void detachFromClip();
+	void setStepFrames(f_cnt_t frames) { m_clipPlayback.stepFrames = frames; }
+	void setClipEnd(int end) { m_clipPlayback.end = end; }
 
 	void setFrequencyUpdate()
 	{
