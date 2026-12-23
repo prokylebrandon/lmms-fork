@@ -316,9 +316,18 @@ void NotePlayHandle::play( SampleFrame* _working_buffer )
 	lock();
 
 	// A note left behind by the playhead makes way for the one that belongs at the new position
-	if (m_clipPlayback.clip && Engine::getSong()->realtimePlayback() && isStaleAfterJump())
+	if (m_clipPlayback.clip && isStaleAfterJump())
 	{
-		detachFromClip();
+		if (m_totalFramesPlayed == 0)
+		{
+			// The playhead moved before this note was heard, so drop it without sending a note-on
+			doNoteOff(0);
+			m_releaseFramesToDo = 0;
+			unlock();
+			return;
+		}
+		// A note that ends within this period anyway is left to end at its exact frame
+		if (m_totalFramesPlayed + Engine::audioEngine()->framesPerPeriod() < m_frames) { detachFromClip(); }
 	}
 
 	// Don't play the note if it falls outside of the user defined key range

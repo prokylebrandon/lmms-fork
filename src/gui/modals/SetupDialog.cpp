@@ -146,6 +146,7 @@ SetupDialog::SetupDialog(ConfigTab tab_to_open) :
 			"audioengine", "framesperaudiobuffer", QString::number(DEFAULT_BUFFER_SIZE)).toInt()),
 	m_mixSanitization(ConfigManager::inst()->value(
 			"audioengine", "sanitizemix", "1").toInt()),
+	m_playTruncatedNotes(ConfigManager::inst()->value("app", "playtruncatednotes", "1").toInt()),
 	m_legacyPlayback(ConfigManager::inst()->value("app", "legacyplayback", "0").toInt()),
 	m_sampleRate(ConfigManager::inst()->value(
 			"audioengine", "samplerate").toInt()),
@@ -696,7 +697,12 @@ SetupDialog::SetupDialog(ConfigTab tab_to_open) :
 	const auto legacyPlaybackCheckbox = addCheckBox(tr("Legacy sample playback and seeking"),
 		otherBox, otherBoxLayout, m_legacyPlayback, SLOT(toggleLegacyPlayback(bool)), false);
 	legacyPlaybackCheckbox->setToolTip(tr("Use the original LMMS behavior: some edits are only heard when "
-		"a sound starts again, and notes are not picked up partway after moving the playhead."));
+		"a sound starts again, and notes picked up partway play their sample from the beginning."));
+
+	const auto truncatedNotesCheckbox = addCheckBox(tr("Play truncated notes on transport"),
+		otherBox, otherBoxLayout, m_playTruncatedNotes, SLOT(togglePlayTruncatedNotes(bool)), false);
+	truncatedNotesCheckbox->setToolTip(tr("Play a note when the playhead is moved into the middle of it. "
+		"Turn off for the original LMMS behavior."));
 
 	// Audio layout ordering.
 	audio_layout->addWidget(audioInterfaceBox);
@@ -1032,6 +1038,8 @@ void SetupDialog::accept()
 					QString::number(m_letPreviewsFinish));
 	ConfigManager::inst()->setValue("app", "legacyplayback", QString::number(m_legacyPlayback));
 	Engine::getSong()->setRealtimePlayback(!m_legacyPlayback);
+	ConfigManager::inst()->setValue("app", "playtruncatednotes", QString::number(m_playTruncatedNotes));
+	Engine::getSong()->setPlayTruncatedNotes(m_playTruncatedNotes);
 	ConfigManager::inst()->setValue("app", "sololegacybehavior",
 					QString::number(m_soloLegacyBehavior));
 	ConfigManager::inst()->setValue("ui", "trackdeletionwarning",
@@ -1291,6 +1299,14 @@ void SetupDialog::toggleDisableAutoQuit(bool enabled)
 void SetupDialog::toggleLegacyPlayback(bool enabled)
 {
 	m_legacyPlayback = enabled;
+}
+
+
+
+
+void SetupDialog::togglePlayTruncatedNotes(bool enabled)
+{
+	m_playTruncatedNotes = enabled;
 }
 
 

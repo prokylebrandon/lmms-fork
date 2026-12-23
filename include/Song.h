@@ -113,6 +113,9 @@ static void showMissingVstDialog();
 	//! Whether edits and seeks are heard at once during playback. False gives the original LMMS behavior.
 	bool realtimePlayback() const { return m_realtimePlayback.load(std::memory_order_relaxed); }
 	void setRealtimePlayback(bool enabled) { m_realtimePlayback.store(enabled, std::memory_order_relaxed); }
+	//! Whether moving the playhead into the middle of a note plays that note
+	bool playTruncatedNotes() const { return m_playTruncatedNotes.load(std::memory_order_relaxed); }
+	void setPlayTruncatedNotes(bool enabled) { m_playTruncatedNotes.store(enabled, std::memory_order_relaxed); }
 	//! Changes whenever the playhead is moved by anything other than a loop, or playback (re)starts
 	std::uint32_t seekStamp() const
 	{
@@ -481,6 +484,7 @@ private:
 	bool m_loopMidiClip;
 
 	std::atomic<bool> m_realtimePlayback{true};
+	std::atomic<bool> m_playTruncatedNotes{true};
 	std::atomic<std::uint32_t> m_jumpCount{0};
 	std::atomic<std::uint32_t> m_wrapCount{0};
 

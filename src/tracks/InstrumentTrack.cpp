@@ -717,6 +717,9 @@ bool InstrumentTrack::play( const TimePos & _start, const f_cnt_t _frames,
 
 	const auto song = Engine::getSong();
 	const bool realtime = song->realtimePlayback() && m_instrument->followsPlayhead();
+	const bool truncated = song->playTruncatedNotes();
+	// Notes remember where they came from, so that a move of the playhead can end them
+	const bool tracked = realtime || truncated;
 	// Keep the notes that are already sounding up to date, even where no clip starts anything now
 	if (realtime) { followClips(_start, _offset, _clip_num); }
 
@@ -769,19 +772,26 @@ bool InstrumentTrack::play( const TimePos & _start, const f_cnt_t _frames,
 			cur_start -= c->startPosition() + c->startTimeOffset();
 		}
 
-		// After a seek, or an edit that moves the clip under the playhead, also start the notes that
-		// should already be sounding
+		// After a move of the playhead, or an edit that moves the clip under it, also start the notes
+		// that should already be sounding
 		bool chase = false;
 		const int clipEdge = -static_cast<int>(c->startTimeOffset());
 		const auto source = c->clipInstrument() ? c->clipInstrument() : m_instrument;
-		if (realtime && source->canStartMidNote() && !isArpeggioEnabled()
-			&& static_cast<int>(cur_start) >= clipEdge
+		// Whether a note can start at the matching point of its sound, rather than from the beginning
+		const bool sync = realtime && source->canStartMidNote() && !isArpeggioEnabled();
+		if (tracked && static_cast<int>(cur_start) >= clipEdge
 			&& static_cast<int>(cur_start) < static_cast<int>(c->length()) + clipEdge)
 		{
-			const auto state = MidiClip::PlayState{song->seekStamp(), song->wrapStamp(),
-				static_cast<int>(c->startPosition() + c->startTimeOffset()),
-				static_cast<int>(c->length()), c->clipInstrument()};
-			chase = state != c->playState();
+			auto state = MidiClip::PlayState{song->seekStamp(), song->wrapStamp()};
+			if (realtime)
+			{
+				state.origin = static_cast<int>(c->startPosition() + c->startTimeOffset());
+				state.length = static_cast<int>(c->length());
+				state.instrument = c->clipInstrument();
+			}
+			const auto& last = c->playState();
+			const bool jumped = state.seek != last.seek || state.wrap != last.wrap;
+			chase = jumped ? truncated : realtime && state != last;
 			c->playState() = state;
 		}
 
@@ -811,8 +821,8 @@ bool InstrumentTrack::play( const TimePos & _start, const f_cnt_t _frames,
 			const bool isStep = currentNote->type() == Note::Type::Step;
 			const bool resumes = !starts && chase && currentNote->pos() < cur_start
 				&& (isStep
-					// steps cut off by the clip's start are never heard
-					? c->keepsSamplePosition() || static_cast<int>(currentNote->pos()) >= clipEdge
+					// a one-shot only resumes partway, and steps cut off by the clip's start are never heard
+					? sync && (c->keepsSamplePosition() || static_cast<int>(currentNote->pos()) >= clipEdge)
 					: currentNote->endPos() > cur_start)
 				&& !isSounding(c, currentNote);
 			if (!starts && !resumes)
@@ -843,8 +853,8 @@ bool InstrumentTrack::play( const TimePos & _start, const f_cnt_t _frames,
 			const int soundStart = c->keepsSamplePosition()
 				? static_cast<int>(currentNote->pos())
 				: std::max(static_cast<int>(currentNote->pos()), clipEdge);
-			playback.skipTicks = std::max(0, static_cast<int>(cur_start) - soundStart);
-			if (realtime)
+			playback.skipTicks = resumes && !sync ? 0 : std::max(0, static_cast<int>(cur_start) - soundStart);
+			if (tracked)
 			{
 				playback.clip = c;
 				playback.note = currentNote;
@@ -890,6 +900,9 @@ bool InstrumentTrack::play( const TimePos & _start, const f_cnt_t _frames,
 				// properly perform the note detuning
 				notePlayHandle->setSongGlobalParentOffset( c->startPosition() + c->startTimeOffset());
 			}
+
+			// a note picked up partway needs its pitch bend from the first period
+			if (resumes) { notePlayHandle->processTimePos(_start, m_pitchModel.value(), false); }
 
 			Engine::audioEngine()->addPlayHandle( notePlayHandle );
 			played_a_note = true;

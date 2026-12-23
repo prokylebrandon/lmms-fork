@@ -149,6 +149,7 @@ Song::Song() :
 	}
 
 	setRealtimePlayback(ConfigManager::inst()->value("app", "legacyplayback", "0").toInt() == 0);
+	setPlayTruncatedNotes(ConfigManager::inst()->value("app", "playtruncatednotes", "1").toInt() != 0);
 
 	// Inform VST plugins if the user moved the play head
 	connect(this, &Song::playbackPositionJumped, this, [this](){ m_vstSyncController.setPlaybackJumped(true); }, Qt::DirectConnection);
