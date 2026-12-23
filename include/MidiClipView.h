@@ -129,7 +129,17 @@ private:
 
 	//! Draggable squares on a waveform clip
 	enum class Handle { None, FadeIn, FadeOut, Volume };
-	QRect handleRect(Handle handle) const;
+	//! Where one pass of the sample sits on the clip, in ticks from its left edge
+	struct SampleSpan
+	{
+		double start;
+		double length;
+	};
+	//! The pass whose own fade the handle edits. Nothing if the clip cuts the sample off there.
+	std::optional<SampleSpan> sampleSpan(Handle handle);
+	void setSampleFade(Handle handle, const SampleSpan& span, double tick);
+	std::optional<SampleSpan> m_dragSpan;
+	QRect handleRect(Handle handle);
 	Handle handleAt(const QPoint& pos);
 	void dragHandle(const QPoint& pos);
 	void paintClipLevels(QPainter& p);

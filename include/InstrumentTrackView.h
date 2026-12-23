@@ -28,6 +28,7 @@
 #include "TrackView.h"
 
 #include "InstrumentTrack.h"
+#include "TrackLabelButton.h"
 
 namespace lmms
 {
@@ -57,6 +58,11 @@ public:
 	InstrumentTrackWindow * getInstrumentTrackWindow();
 	//! Opens the instrument window on the settings that @p clip plays with
 	void showClipSettings(lmms::MidiClip* clip);
+	//! The same, but only if the instrument window is already open
+	void followClipSettings(lmms::MidiClip* clip)
+	{
+		if (m_tlb->isChecked()) { showClipSettings(clip); }
+	}
 
 	InstrumentTrack * model()
 	{

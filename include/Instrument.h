@@ -114,6 +114,9 @@ public:
 		return std::nullopt;
 	}
 
+	//! Sets the fades reported by clipWaveform(), as fractions of the start-to-end region
+	virtual void setClipFades(float fadeIn, float fadeOut) {}
+
 	//! For applicable instruments: Provides host with current MIDI bank and program
 	virtual auto midiPatch() const -> std::optional<MidiPatch>
 	{

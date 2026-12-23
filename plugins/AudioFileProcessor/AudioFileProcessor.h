@@ -88,6 +88,7 @@ public:
 	float fadeOut() const { return m_fadeOut.load(std::memory_order_relaxed); }
 	//! Fade lengths as fractions of the region between the start and end points
 	void setFades(float newFadeIn, float newFadeOut);
+	void setClipFades(float newFadeIn, float newFadeOut) override { setFades(newFadeIn, newFadeOut); }
 
 
 public slots:

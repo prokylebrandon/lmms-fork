@@ -479,6 +479,7 @@ void MidiClipView::mousePressEvent( QMouseEvent * _me )
 			m_clip->addJournalCheckPoint();
 			m_handleStartY = pos.y();
 			m_handleStartGain = m_clip->clipGain();
+			m_dragSpan = m_handle == Handle::Volume ? std::nullopt : sampleSpan(m_handle);
 			return;
 		}
 		if (Note* note = canEditNotes() ? noteAt(pos) : nullptr)
@@ -567,7 +568,9 @@ void MidiClipView::mouseDoubleClickEvent(QMouseEvent *_me)
 	if (const auto handle = handleAt(position(_me)); handle != Handle::None)
 	{
 		m_clip->addJournalCheckPoint();
+		const auto span = handle == Handle::Volume ? std::nullopt : sampleSpan(handle);
 		if (handle == Handle::Volume) { m_clip->setClipGain(1.f); }
+		else if (span) { setSampleFade(handle, *span, handle == Handle::FadeIn ? span->start : span->start + span->length); }
 		else if (handle == Handle::FadeIn) { m_clip->setFadeTicks(0, m_clip->fadeOutTicks()); }
 		else { m_clip->setFadeTicks(m_clip->fadeInTicks(), 0); }
 		Engine::getSong()->setModified();
@@ -1110,7 +1113,8 @@ void MidiClipView::paintWaveform(QPainter& p, const ClipWaveform& wave, const QC
 			x += segmentPx;
 		}
 
-		// The sample's own fades, set in the instrument window
+		// The sample's own fades, shared with the instrument window
+		p.setPen(QColor(255, 255, 255));
 		if (wave.fadeIn > 0.f)
 		{
 			p.drawLine(QPointF(left, top + areaHeight), QPointF(left + passPx * wave.fadeIn, top));
@@ -1119,6 +1123,7 @@ void MidiClipView::paintWaveform(QPainter& p, const ClipWaveform& wave, const QC
 		{
 			p.drawLine(QPointF(left + passPx * (1.0 - wave.fadeOut), top), QPointF(left + passPx, top + areaHeight));
 		}
+		p.setPen(color);
 	}
 
 	p.restore();
@@ -1127,14 +1132,107 @@ void MidiClipView::paintWaveform(QPainter& p, const ClipWaveform& wave, const QC
 
 
 
-QRect MidiClipView::handleRect(Handle handle) const
+std::optional<MidiClipView::SampleSpan> MidiClipView::sampleSpan(Handle handle)
+{
+	const auto wave = waveform();
+	// A looping sample has no single end for a fade out to sit on
+	if (!wave || (handle == Handle::FadeOut && wave->loopMode != 0)) { return std::nullopt; }
+
+	const auto track = m_clip->instrumentTrack();
+	const double ticksPerSecond = Engine::audioEngine()->outputSampleRate() / Engine::framesPerTick();
+	const double length = static_cast<int>(m_clip->length());
+	const int offset = m_clip->startTimeOffset();
+
+	// the first note to start sounding on the clip for a fade in, the last to stop for a fade out
+	std::optional<SampleSpan> result;
+	double edge = 0.0;
+	bool wholeSample = false;
+	for (const Note* note : m_clip->m_notes)
+	{
+		const double pass = wave->seconds * ticksPerSecond * DefaultBaseFreq / track->baseFreq()
+			* std::pow(2.0, (track->baseNote() - note->key()) / 12.0);
+		const double played = note->type() == Note::Type::Step ? pass : static_cast<int>(note->length());
+		const double start = static_cast<int>(note->pos()) + offset;
+		const double end = start + (wave->loopMode == 0 ? std::min(played, pass) : played);
+		if (pass <= 0.0 || end <= 0.0 || start >= length) { continue; }
+
+		const double from = std::max(start, 0.0);
+		if (handle == Handle::FadeIn)
+		{
+			if (result && from >= edge) { continue; }
+			edge = from;
+			// cut off and carrying on mid-sample means the sample's start is not on this clip
+			wholeSample = start >= 0.0 || !m_clip->keepsSamplePosition();
+			result = SampleSpan{from, pass};
+		}
+		else
+		{
+			if (result && end <= edge) { continue; }
+			edge = end;
+			const bool restarts = start < 0.0 && !m_clip->keepsSamplePosition();
+			const double sampleStart = restarts ? 0.0 : start;
+			// half a tick of slack for notes drawn to the sample's length
+			wholeSample = played + 0.5 >= pass && sampleStart + pass <= length + 0.5;
+			result = SampleSpan{sampleStart, pass};
+		}
+	}
+	return wholeSample ? result : std::nullopt;
+}
+
+
+
+
+void MidiClipView::setSampleFade(Handle handle, const SampleSpan& span, double tick)
+{
+	const auto wave = waveform();
+	if (!wave) { return; }
+
+	const bool fadingIn = handle == Handle::FadeIn;
+	const float other = fadingIn ? wave->fadeOut : wave->fadeIn;
+	const double part = (fadingIn ? tick - span.start : span.start + span.length - tick) / span.length;
+	const float fade = std::clamp(static_cast<float>(part), 0.f, std::max(0.f, 1.f - other));
+
+	// a clip-only fade left on this side would stack on the sample's
+	if (fadingIn) { m_clip->setFadeTicks(0, m_clip->fadeOutTicks()); }
+	else { m_clip->setFadeTicks(m_clip->fadeInTicks(), 0); }
+
+	// The fade belongs to this clip alone, so give it its own settings first
+	if (fade != (fadingIn ? wave->fadeIn : wave->fadeOut) && m_clip->makeClipInstrument())
+	{
+		const float in = fadingIn ? fade : wave->fadeIn;
+		const float out = fadingIn ? wave->fadeOut : fade;
+		m_clip->clipInstrument()->setClipFades(in, out);
+	}
+	update();
+}
+
+
+
+
+QRect MidiClipView::handleRect(Handle handle)
 {
 	constexpr int size = 9;
 	const double pxPerTick = (width() - BORDER_WIDTH) / static_cast<double>(std::max(1, static_cast<int>(m_clip->length())));
 
 	int x = (width() - size) / 2;
-	if (handle == Handle::FadeIn) { x = BORDER_WIDTH + static_cast<int>(m_clip->fadeInTicks() * pxPerTick); }
-	if (handle == Handle::FadeOut) { x = width() - size - static_cast<int>(m_clip->fadeOutTicks() * pxPerTick); }
+	if (handle != Handle::Volume)
+	{
+		const bool fadingIn = handle == Handle::FadeIn;
+		const auto span = m_dragSpan && m_handle == handle ? m_dragSpan : sampleSpan(handle);
+		const int clipTicks = fadingIn ? m_clip->fadeInTicks() : m_clip->fadeOutTicks();
+		if (const auto wave = waveform(); wave && span && clipTicks == 0)
+		{
+			// sits on the end of the sample's own fade line
+			x = fadingIn
+				? BORDER_WIDTH + static_cast<int>((span->start + wave->fadeIn * span->length) * pxPerTick)
+				: BORDER_WIDTH + static_cast<int>((span->start + (1.0 - wave->fadeOut) * span->length) * pxPerTick) - size;
+		}
+		else
+		{
+			x = fadingIn ? BORDER_WIDTH + static_cast<int>(clipTicks * pxPerTick)
+				: width() - size - static_cast<int>(clipTicks * pxPerTick);
+		}
+	}
 	x = std::clamp(x, 0, std::max(0, width() - size));
 
 	return QRect(x, handle == Handle::Volume ? height() - size - 1 : 1, size, size);
@@ -1169,6 +1267,15 @@ void MidiClipView::dragHandle(const QPoint& pos)
 		if (std::abs(gain - 1.f) < 0.04f) { gain = 1.f; }
 		m_clip->setClipGain(gain);
 		text = tr("Clip volume: %1%").arg(std::lround(m_clip->clipGain() * 100.f));
+	}
+	else if (m_dragSpan)
+	{
+		const bool fadingIn = m_handle == Handle::FadeIn;
+		const double pxPerTick = (width() - BORDER_WIDTH) / static_cast<double>(length);
+		setSampleFade(m_handle, *m_dragSpan, (pos.x() - BORDER_WIDTH) / pxPerTick);
+		const auto wave = waveform();
+		const int percent = wave ? static_cast<int>(std::lround((fadingIn ? wave->fadeIn : wave->fadeOut) * 100.f)) : 0;
+		text = fadingIn ? tr("Sample fade in: %1%").arg(percent) : tr("Sample fade out: %1%").arg(percent);
 	}
 	else
 	{
@@ -1263,7 +1370,13 @@ void MidiClipView::mouseReleaseEvent(QMouseEvent* me)
 	}
 	if (m_handle != Handle::None)
 	{
+		// an open instrument window should show the fade that was just set
+		if (m_dragSpan && m_clip->clipInstrument())
+		{
+			if (auto trackView = dynamic_cast<InstrumentTrackView*>(m_trackView)) { trackView->followClipSettings(m_clip); }
+		}
 		m_handle = Handle::None;
+		m_dragSpan.reset();
 		QToolTip::hideText();
 		Engine::getSong()->setModified();
 		return;
