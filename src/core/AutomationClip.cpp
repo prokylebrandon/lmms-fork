@@ -228,6 +228,9 @@ TimePos AutomationClip::putValue(
 	TimePos newTime = quantPos ? Note::quantized(time, quantization()) : time;
 	newTime = std::max(TimePos(0), newTime);
 
+	auto bends = segmentBends();
+	const bool isNewNode = !m_timeMap.contains(newTime);
+
 	// Create a node or replace the existing one on newTime
 	m_timeMap[newTime] = AutomationNode(this, value, newTime);
 
@@ -248,6 +251,8 @@ TimePos AutomationClip::putValue(
 	}
 	if (it != m_timeMap.begin()) { --it; }
 	generateTangents(it, 3);
+	if (isNewNode) { addSegmentBend(bends, newTime); }
+	setSegmentBends(bends);
 
 	updateLength();
 
@@ -305,11 +310,97 @@ TimePos AutomationClip::putValues(
 
 
 
+AutomationClip::SegmentBends AutomationClip::segmentBends() const
+{
+	SegmentBends bends;
+	if (m_progressionType != ProgressionType::CubicHermite) { return bends; }
+
+	for (auto it = m_timeMap.begin(); it != m_timeMap.end(); ++it)
+	{
+		const auto next = std::next(it);
+		if (next == m_timeMap.end()) { break; }
+
+		const float span = (POS(next) - POS(it)) * std::max(0.01f, m_tension);
+		const float rise = INVAL(next) - OUTVAL(it);
+		const float out = OUTTAN(it) * span;
+		const float in = INTAN(next) * span;
+		const float tolerance = 0.001f * (std::abs(out) + std::abs(in) + std::abs(rise)) + 0.000001f;
+		const bool flat = std::abs(rise) <= 0.000001f;
+
+		if (LOCKEDTAN(it) && LOCKEDTAN(next) && std::abs(out + in - 2 * rise) <= tolerance
+			&& (!flat || std::abs(out) <= tolerance))
+		{
+			bends.emplace_back(flat ? 0.f : (out - rise) / 4 / std::abs(rise));
+		}
+		else { bends.emplace_back(std::nullopt); }
+	}
+	return bends;
+}
+
+
+
+
+void AutomationClip::setSegmentBends(const SegmentBends& bends)
+{
+	if (static_cast<int>(bends.size()) + 1 != static_cast<int>(m_timeMap.size())) { return; }
+
+	auto it = m_timeMap.begin();
+	for (const auto& shape : bends)
+	{
+		const auto next = std::next(it);
+		if (shape)
+		{
+			const float span = (POS(next) - POS(it)) * std::max(0.01f, m_tension);
+			const float rise = INVAL(next) - OUTVAL(it);
+			const float bend = *shape * std::abs(rise);
+			it.value().setOutTangent((rise + 4 * bend) / span);
+			it.value().setLockedTangents(true);
+			next.value().setInTangent((rise - 4 * bend) / span);
+			next.value().setLockedTangents(true);
+		}
+		it = next;
+	}
+}
+
+
+
+
+void AutomationClip::addSegmentBend(SegmentBends& bends, const TimePos& time) const
+{
+	if (bends.empty()) { return; }
+
+	const auto index = static_cast<std::size_t>(std::distance(m_timeMap.begin(), m_timeMap.find(time)));
+	// the segment that was split, or the one next to a new end node
+	const std::size_t source = std::min(index == 0 ? 0 : index - 1, bends.size() - 1);
+	const std::optional<float> shape = bends[source] ? std::optional<float>{0.f} : std::nullopt;
+
+	bends[source] = shape;
+	bends.insert(bends.begin() + std::min(index, bends.size()), shape);
+}
+
+
+
+
 void AutomationClip::removeNode(const TimePos & time)
 {
 	QMutexLocker m(&m_clipMutex);
 
 	cleanObjects();
+
+	auto bends = segmentBends();
+	const auto found = m_timeMap.find(time);
+	if (found != m_timeMap.end() && !bends.empty())
+	{
+		const auto index = static_cast<std::size_t>(std::distance(m_timeMap.begin(), found));
+		if (index == 0) { bends.erase(bends.begin()); }
+		else if (index >= bends.size()) { bends.pop_back(); }
+		else
+		{
+			const bool merge = bends[index - 1] && bends[index];
+			bends[index - 1] = merge ? std::optional<float>{0.f} : std::nullopt;
+			bends.erase(bends.begin() + index);
+		}
+	}
 
 	m_timeMap.remove( time );
 	timeMap::iterator it = m_timeMap.lowerBound(time);
@@ -318,6 +409,7 @@ void AutomationClip::removeNode(const TimePos & time)
 		--it;
 	}
 	generateTangents(it, 3);
+	setSegmentBends(bends);
 
 	updateLength();
 
@@ -465,6 +557,9 @@ TimePos AutomationClip::setDragValue(
 			}
 		}
 
+		m_dragBends = segmentBends();
+		m_dragNewNode = it == m_timeMap.end();
+
 		this->removeNode(newTime);
 		m_oldTimeMap = m_timeMap;
 		m_dragging = true;
@@ -498,6 +593,11 @@ TimePos AutomationClip::setDragValue(
 			it.value().setLockedTangents(true);
 		}
 	}
+
+	// the dragged node's neighbours would otherwise keep tangents aimed at its old place
+	auto bends = m_dragBends;
+	if (m_dragNewNode) { addSegmentBend(bends, returnedPos); }
+	setSegmentBends(bends);
 
 	return returnedPos;
 }

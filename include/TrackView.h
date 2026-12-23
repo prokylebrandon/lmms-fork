@@ -196,6 +196,8 @@ protected:
 
 private:
 	void resizeToHeight(int height);
+	//! Saves this height as the default for later sessions
+	void rememberHeight();
 
 private:
 	enum class Action

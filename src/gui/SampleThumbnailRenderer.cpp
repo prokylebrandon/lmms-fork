@@ -29,6 +29,7 @@
 #include <QPainter>
 
 #include "SampleThumbnailCache.h"
+#include "ConfigManager.h"
 
 namespace lmms::gui {
 
@@ -50,7 +51,19 @@ void SampleThumbnailRenderer::visualize(VisualizeParameters parameters, QPainter
 	const auto nearestThumbnail
 		= parameters.cache->nearestThumbnailForWidth(std::round(parameters.cache->sampleCount() / samplesPerPixel));
 
-	const auto yScale = parameters.rect.height() / 2 * parameters.amplification;
+	// Draw quiet audio taller without touching the audio itself. The whole sample sets the scale,
+	// so that pieces of a split clip stay comparable.
+	float displayGain = 1.f;
+	if (ConfigManager::inst()->value("ui", "normalizewaveform", "1").toInt())
+	{
+		const auto coarsest = parameters.cache->nearestThumbnailForWidth(1);
+		const auto whole = std::accumulate(coarsest.begin(), coarsest.end(), SampleThumbnailCache::Thumbnail::Peak{});
+		const float level = std::max(std::abs(whole.min), std::abs(whole.max));
+		// below this it is silence or a noise floor, which should not fill the clip
+		if (std::isfinite(level) && level > 0.001f) { displayGain = 0.95f / level; }
+	}
+
+	const auto yScale = parameters.rect.height() / 2 * parameters.amplification * displayGain;
 	const auto yCenter = parameters.rect.center().y();
 
 	// Calculate how far along we should be in the thumbnail based on where we begin and end in the sample

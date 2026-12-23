@@ -58,6 +58,8 @@ class TrackContainerView;
 //! for a track.
 const int MINIMAL_TRACK_HEIGHT = 32;
 const int DEFAULT_TRACK_HEIGHT = 32;
+//! Initial value of the "default track height" setting
+const int PREFERRED_TRACK_HEIGHT = 64;
 
 char const *const FILENAME_FILTER = "[\\0000-\x1f\"*/:<>?\\\\|\x7f]";
 
@@ -239,8 +241,10 @@ public:
 	{
 		return m_height >= MINIMAL_TRACK_HEIGHT
 			? m_height
-			: DEFAULT_TRACK_HEIGHT;
+			: defaultHeight();
 	}
+	//! Height of tracks that have none of their own, from the settings
+	static int defaultHeight();
 	inline void setHeight( int height )
 	{
 		m_height = height;

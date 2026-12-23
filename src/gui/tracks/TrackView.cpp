@@ -38,6 +38,7 @@
 #include "DataFile.h"
 #include "DeprecationHelper.h"
 #include "Engine.h"
+#include "Song.h"
 #include "FadeButton.h"
 #include "StringPairDrag.h"
 #include "Track.h"
@@ -297,6 +298,7 @@ void TrackView::mouseMoveEvent( QMouseEvent * me )
 
 void TrackView::mouseReleaseEvent( QMouseEvent * me )
 {
+	if (m_action == Action::Resize) { rememberHeight(); }
 	m_action = Action::None;
 	while( QApplication::overrideCursor() != nullptr )
 	{
@@ -320,6 +322,7 @@ void TrackView::wheelEvent(QWheelEvent* we)
 	if (stepSize != 0)
 	{
 		resizeToHeight(height() + stepSize * direction);
+		rememberHeight();
 		we->accept();
 		return;
 	}
@@ -383,6 +386,14 @@ void TrackView::resizeToHeight(int h)
 	setFixedHeight(qMax<int>(h, MINIMAL_TRACK_HEIGHT));
 	m_trackContainerView->realignTracks();
 	m_track->setHeight(height());
+}
+
+
+void TrackView::rememberHeight()
+{
+	ConfigManager::inst()->setValue("app", "trackheight", QString::number(height()));
+	ConfigManager::inst()->saveConfigFile();
+	Engine::getSong()->setModified();
 }
 
 

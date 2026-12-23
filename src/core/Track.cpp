@@ -134,6 +134,16 @@ Track * Track::create( const QDomElement & element, TrackContainer * tc )
 
 
 
+int Track::defaultHeight()
+{
+	const int height = ConfigManager::inst()->value(
+		"app", "trackheight", QString::number(PREFERRED_TRACK_HEIGHT)).toInt();
+	return std::max(height, MINIMAL_TRACK_HEIGHT);
+}
+
+
+
+
 Track* Track::clone()
 {
 	// Save track to temporary XML and load it to create a new identical track
@@ -169,10 +179,7 @@ void Track::saveTrack(QDomDocument& doc, QDomElement& element, bool presetMode)
 	// Save the mutedBeforeSolo value so we can recover the muted state if any solo was active (issue 5562)
 	element.setAttribute( "mutedBeforeSolo", int(m_mutedBeforeSolo) );
 
-	if( m_height >= MINIMAL_TRACK_HEIGHT )
-	{
-		element.setAttribute( "trackheight", m_height );
-	}
+	element.setAttribute("trackheight", getHeight());
 	
 	if (m_color.has_value())
 	{

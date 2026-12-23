@@ -23,6 +23,7 @@
  */
 
 
+#include <QSpinBox>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QGroupBox>
@@ -32,6 +33,7 @@
 #include <QLineEdit>
 #include <QScrollArea>
 
+#include "Track.h"
 #include "AudioEngine.h"
 #include "ClipRender.h"
 #include "DiscordPresence.h"
@@ -106,6 +108,9 @@ SetupDialog::SetupDialog(ConfigTab tab_to_open) :
 			"ui", "oneinstrumenttrackwindow").toInt()),
 	m_sideBarOnRight(ConfigManager::inst()->value(
 			"ui", "sidebaronright").toInt()),
+	m_normalizeWaveform(ConfigManager::inst()->value(
+			"ui", "normalizewaveform", "1").toInt()),
+	m_trackHeight(Track::defaultHeight()),
 	m_letPreviewsFinish(ConfigManager::inst()->value(
 			"ui", "letpreviewsfinish").toInt()),
 	m_soloLegacyBehavior(ConfigManager::inst()->value(
@@ -254,6 +259,19 @@ SetupDialog::SetupDialog(ConfigTab tab_to_open) :
 		m_oneInstrumentTrackWindow, SLOT(toggleOneInstrumentTrackWindow(bool)), true);
 	addCheckBox(tr("Show sidebar on the right-hand side"), guiGroupBox, guiGroupLayout,
 		m_sideBarOnRight, SLOT(toggleSideBarOnRight(bool)), true);
+	addCheckBox(tr("Scale waveforms to fill the clip (display only)"), guiGroupBox, guiGroupLayout,
+		m_normalizeWaveform, SLOT(toggleNormalizeWaveform(bool)), true);
+
+	auto trackHeightSpinBox = new QSpinBox(guiGroupBox);
+	trackHeightSpinBox->setRange(MINIMAL_TRACK_HEIGHT, 400);
+	trackHeightSpinBox->setSuffix(" px");
+	trackHeightSpinBox->setValue(m_trackHeight);
+	connect(trackHeightSpinBox, qOverload<int>(&QSpinBox::valueChanged), this, [this](int value) {
+		m_trackHeight = value;
+		showRestartWarning();
+	});
+	guiGroupLayout->addWidget(new QLabel{tr("Default track height"), guiGroupBox});
+	guiGroupLayout->addWidget(trackHeightSpinBox);
 	addCheckBox(tr("Let sample previews continue when mouse is released"), guiGroupBox, guiGroupLayout,
 		m_letPreviewsFinish, SLOT(toggleLetPreviewsFinish(bool)), false);
 	addCheckBox(tr("Mute automation tracks during solo"), guiGroupBox, guiGroupLayout,
@@ -1040,6 +1058,10 @@ void SetupDialog::accept()
 					QString::number(m_oneInstrumentTrackWindow));
 	ConfigManager::inst()->setValue("ui", "sidebaronright",
 					QString::number(m_sideBarOnRight));
+	ConfigManager::inst()->setValue("ui", "normalizewaveform",
+					QString::number(m_normalizeWaveform));
+	ConfigManager::inst()->setValue("app", "trackheight",
+					QString::number(m_trackHeight));
 	ConfigManager::inst()->setValue("ui", "letpreviewsfinish",
 					QString::number(m_letPreviewsFinish));
 	ConfigManager::inst()->setValue("app", "legacyplayback", QString::number(m_legacyPlayback));
@@ -1162,6 +1184,12 @@ void SetupDialog::toggleCompactTrackButtons(bool enabled)
 void SetupDialog::toggleOneInstrumentTrackWindow(bool enabled)
 {
 	m_oneInstrumentTrackWindow = enabled;
+}
+
+
+void SetupDialog::toggleNormalizeWaveform(bool enabled)
+{
+	m_normalizeWaveform = enabled;
 }
 
 

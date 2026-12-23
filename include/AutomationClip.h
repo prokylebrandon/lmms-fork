@@ -27,6 +27,8 @@
 #ifndef LMMS_AUTOMATION_CLIP_H
 #define LMMS_AUTOMATION_CLIP_H
 
+#include <optional>
+#include <vector>
 #include <QMap>
 #include <QPointer>
 
@@ -270,6 +272,15 @@ private:
 	std::vector<jo_id_t> m_idsToResolve;
 	objectVector m_objects;
 	timeMap m_timeMap;	// actual values
+	//! Per segment: how far a two-handled segment bends (0 is straight), or nothing for any other shape
+	using SegmentBends = std::vector<std::optional<float>>;
+	SegmentBends segmentBends() const;
+	void setSegmentBends(const SegmentBends& bends);
+	//! Adjusts @a bends for a node that was just added at @a time
+	void addSegmentBend(SegmentBends& bends, const TimePos& time) const;
+
+	SegmentBends m_dragBends; // shapes from before setDragValue() was called
+	bool m_dragNewNode = false;
 	timeMap m_oldTimeMap;	// old values for storing the values before setDragValue() is called.
 	float m_tension;
 	bool m_hasAutomation;

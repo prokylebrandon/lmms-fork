@@ -878,11 +878,13 @@ void AutomationEditor::mouseMoveEvent(QMouseEvent * mouseEvent )
 					float y = m_draggedOutTangent
 						? yCoordOfLevel(OUTVAL(it))
 						: yCoordOfLevel(INVAL(it));
+					const float pixelsPerLevel
+						= std::abs(yCoordOfLevel(m_bottomLevel) - yCoordOfLevel(m_bottomLevel + 1));
 					float dy = m_draggedOutTangent
-						? (y - pos.y()) / m_y_delta
-						: (pos.y() - y) / m_y_delta;
+						? (y - pos.y()) / pixelsPerLevel
+						: (pos.y() - y) / pixelsPerLevel;
 					float dx = std::abs(posTicks - POS(it));
-					float newTangent = dy / std::max(dx, 1.0f);
+					float newTangent = dy / std::max(dx, 1.0f) / std::max(0.01f, m_clip->getTension());
 
 					if (m_draggedOutTangent)
 					{
@@ -983,11 +985,10 @@ inline void AutomationEditor::drawAutomationTangents(QPainter& p, timeMap::itera
 	// The tangent value correlates the variation in the node value related to the increase
 	// in ticks. So to have a proportionate drawing of the tangent line, we need to find the
 	// relation between the number of pixels per tick and the number of pixels per value level.
-	float viewportHeight = (height() - SCROLLBAR_SIZE - 1) - TOP_MARGIN;
-	float pixelsPerTick = m_ppb / TimePos::ticksPerBar();
-	// std::abs just in case the topLevel is smaller than the bottomLevel for some reason
-	float pixelsPerLevel = std::abs(viewportHeight / (m_topLevel - m_bottomLevel));
-	float proportion = pixelsPerLevel / pixelsPerTick;
+	float pixelsPerTick = static_cast<float>(m_ppb) / TimePos::ticksPerBar();
+	float pixelsPerLevel = std::abs(yCoordOfLevel(m_bottomLevel) - yCoordOfLevel(m_bottomLevel + 1));
+	// the curve's slope at a node is its tangent times the clip's tension
+	float proportion = pixelsPerLevel / pixelsPerTick * m_clip->getTension();
 
 	p.setPen(QPen(m_nodeTangentLineColor));
 	p.setBrush(QBrush(m_nodeTangentLineColor));
