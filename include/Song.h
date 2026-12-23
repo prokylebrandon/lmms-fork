@@ -237,6 +237,23 @@ static void showMissingVstDialog();
 		m_renderBetweenMarkers = renderBetweenMarkers;
 	}
 
+	//! Limits exports to [begin, end). Other clips on the track of @a onlyClip are not played.
+	void setExportRange(const TimePos& begin, const TimePos& end, const Clip* onlyClip = nullptr)
+	{
+		m_exportRangeBegin = begin;
+		m_exportRangeEnd = end;
+		m_exportOnlyClip = onlyClip;
+		m_hasExportRange = true;
+	}
+
+	void clearExportRange()
+	{
+		m_hasExportRange = false;
+		m_exportOnlyClip = nullptr;
+	}
+
+	const Clip* exportOnlyClip() const { return m_exporting ? m_exportOnlyClip.load() : nullptr; }
+
 	inline PlayMode playMode() const
 	{
 		return m_playMode;
@@ -497,6 +514,11 @@ private:
 	TimePos m_exportLoopEnd;
 	TimePos m_exportSongEnd;
 	TimePos m_exportEffectiveLength;
+
+	std::atomic<bool> m_hasExportRange{false};
+	std::atomic<const Clip*> m_exportOnlyClip{nullptr};
+	TimePos m_exportRangeBegin;
+	TimePos m_exportRangeEnd;
 
 	std::shared_ptr<Scale> m_scales[MaxScaleCount];
 	std::shared_ptr<Keymap> m_keymaps[MaxKeymapCount];

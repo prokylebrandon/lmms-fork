@@ -29,6 +29,7 @@
 
 #include "AudioDevice.h"
 #include "AudioEngine.h"
+#include "ClipRender.h"
 #include "EffectChain.h"
 #include "Mixer.h"
 #include "Engine.h"
@@ -244,7 +245,11 @@ void AudioBusHandle::doProcessing()
 	if (anyOutputAfterEffects || m_bufferUsage)
 	{
 		// TODO: improve the flow here - convert to pull model
-		Engine::mixer()->mixToChannel(m_buffer, m_nextMixerChannel); // send output to mixer
+		const auto capture = Engine::audioEngine()->renderCapture();
+		if (!capture || capture->busOutput(this, m_nextMixerChannel, m_buffer))
+		{
+			Engine::mixer()->mixToChannel(m_buffer, m_nextMixerChannel); // send output to mixer
+		}
 		m_bufferUsage = false;
 	}
 }

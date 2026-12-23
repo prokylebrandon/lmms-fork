@@ -33,6 +33,7 @@
 #include <QScrollArea>
 
 #include "AudioEngine.h"
+#include "ClipRender.h"
 #include "DiscordPresence.h"
 #include "embed.h"
 #include "Engine.h"
@@ -162,7 +163,8 @@ SetupDialog::SetupDialog(ConfigTab tab_to_open) :
 	m_sf2File(QDir::toNativeSeparators(ConfigManager::inst()->sf2File())),
 #endif
 	m_themeDir(QDir::toNativeSeparators(ConfigManager::inst()->themeDir())),
-	m_backgroundPicFile(QDir::toNativeSeparators(ConfigManager::inst()->backgroundPicFile()))
+	m_backgroundPicFile(QDir::toNativeSeparators(ConfigManager::inst()->backgroundPicFile())),
+	m_renderDir(QDir::toNativeSeparators(ClipRender::renderFolder()))
 {
 	setWindowIcon(embed::getIconPixmap("setup_general"));
 	setWindowTitle(tr("Settings"));
@@ -915,6 +917,10 @@ SetupDialog::SetupDialog(ConfigTab tab_to_open) :
 		SLOT(setBackgroundPicFile(const QString&)),
 		SLOT(openBackgroundPicFile()),
 		m_backgroundPicFileLineEdit);
+	addPathEntry(tr("Rendered audio directory (relative to the project, or absolute)"), m_renderDir,
+		SLOT(setRenderDir(const QString&)),
+		SLOT(openRenderDir()),
+		m_renderDirLineEdit);
 
 	pathSelectorsLayout->addStretch();
 
@@ -1101,6 +1107,7 @@ void SetupDialog::accept()
 	ConfigManager::inst()->setGIGDir(QDir::fromNativeSeparators(m_gigDir));
 	ConfigManager::inst()->setThemeDir(QDir::fromNativeSeparators(m_themeDir));
 	ConfigManager::inst()->setBackgroundPicFile(m_backgroundPicFile);
+	ClipRender::setRenderFolder(m_renderDir);
 
 	// Tell all audio-settings-widgets to save their settings.
 	for(AswMap::iterator it = m_audioIfaceSetupWidgets.begin();
@@ -1422,6 +1429,20 @@ void SetupDialog::openWorkingDir()
 void SetupDialog::setWorkingDir(const QString & workingDir)
 {
 	m_workingDir = workingDir;
+}
+
+
+void SetupDialog::openRenderDir()
+{
+	const auto newDir = FileDialog::getExistingDirectory(this,
+		tr("Choose the rendered audio directory"), m_renderDir);
+	if (!newDir.isEmpty()) { m_renderDirLineEdit->setText(newDir); }
+}
+
+
+void SetupDialog::setRenderDir(const QString& renderDir)
+{
+	m_renderDir = renderDir;
 }
 
 

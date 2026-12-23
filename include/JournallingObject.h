@@ -60,6 +60,9 @@ public:
 
 	void addJournalCheckPoint();
 
+	//! Gives an object that replaces a deleted one its ID back, so that undo history still finds it
+	void reclaimId(const jo_id_t id) { changeID(id); }
+
 	QDomElement saveState( QDomDocument & _doc,
 									QDomElement & _parent ) override;
 

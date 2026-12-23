@@ -36,6 +36,8 @@
 #include <QInputDialog>
 #include <QMenu>
 #include <QPainter>
+#include <QPointer>
+#include <QTimer>
 #include <QContextMenuEvent>
 #include <QToolTip>
 #include <set>
@@ -47,6 +49,7 @@
 #include "InstrumentTrackView.h"
 #include "MidiClip.h"
 #include "PianoRoll.h"
+#include "RenderClipDialog.h"
 #include "RenameDialog.h"
 #include "SongEditor.h"
 #include "TrackContainerView.h"
@@ -259,6 +262,16 @@ void MidiClipView::constructContextMenu( QMenu * _cm )
 		{
 			_cm->addAction(tr("Use the track's sample settings"), this, &MidiClipView::useTrackSettings);
 		}
+		_cm->addSeparator();
+	}
+
+	if (!fixedClips() && m_clip->instrumentTrack()->trackContainer() == Engine::getSong())
+	{
+		_cm->addAction(tr("Render as audio clip..."), this, [clip = QPointer<MidiClip>{m_clip}]
+		{
+			// later, because rendering replaces the clip and with it this view
+			QTimer::singleShot(0, qApp, [clip] { if (clip) { renderAsAudioClip(clip); } });
+		});
 		_cm->addSeparator();
 	}
 

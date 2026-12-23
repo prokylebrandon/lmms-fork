@@ -24,9 +24,11 @@
  
 #include "SampleClip.h"
 
+#include <QDomDocument>
 #include <QDomElement>
 #include <QFileInfo>
 
+#include "ClipRender.h"
 #include "FadeCurve.h"
 #include "PatternStore.h"
 #include "PathUtil.h"
@@ -79,7 +81,9 @@ SampleClip::SampleClip(const SampleClip& orig) :
 	Clip(orig),
 	m_sample(std::move(orig.m_sample)),
 	m_isPlaying(orig.m_isPlaying),
-	m_startFrameOffset(orig.m_startFrameOffset)
+	m_startFrameOffset(orig.m_startFrameOffset),
+	m_renderOrigin(orig.m_renderOrigin),
+	m_missingFile(orig.m_missingFile)
 {
 	setManualFades(orig.m_fades);
 	saveJournallingState( false );
@@ -148,6 +152,7 @@ void SampleClip::setSampleBuffer(std::shared_ptr<const SampleBuffer> sb)
 	{
 		const auto guard = Engine::audioEngine()->requestChangesGuard();
 		m_sample = Sample(std::move(sb));
+		m_missingFile.clear();
 		m_sampleThumbnailCache = std::make_shared<const SampleThumbnailCache>(m_sample.buffer());
 	}
 
@@ -181,12 +186,39 @@ void SampleClip::setSampleFile(const QString& sf)
 		setStartTimeOffset(0);
 
 		m_sample = Sample{std::move(buffer)};
+		m_missingFile.clear();
 		m_sampleThumbnailCache = std::move(thumbnailCache);
 		updateLength();
 	}
 
 	emit sampleChanged();
 	emit playbackPositionChanged();
+}
+
+
+
+
+bool SampleClip::relocate(const QString& path)
+{
+	if (!QFileInfo::exists(PathUtil::toAbsolute(path))) { return false; }
+	const auto file = PathUtil::stringToPath(path);
+	auto buffer = SampleCache::instance().fetchBuffer(file);
+	if (!buffer || buffer->empty()) { return false; }
+	auto thumbnailCache = SampleCache::instance().fetchThumbnailCache(file);
+	if (!thumbnailCache) { return false; }
+
+	{
+		const auto guard = Engine::audioEngine()->requestChangesGuard();
+		const bool reversed = m_sample.reversed();
+		m_sample = Sample{std::move(buffer)};
+		m_sample.setReversed(reversed);
+		m_sampleThumbnailCache = std::move(thumbnailCache);
+		m_missingFile.clear();
+	}
+
+	emit sampleChanged();
+	emit playbackPositionChanged();
+	return true;
 }
 
 
@@ -260,7 +292,7 @@ void SampleClip::setIsPlaying(bool isPlaying)
 void SampleClip::updateLength()
 {
 	// If the clip has already been manually resized, don't automatically resize it.
-	if (getAutoResize())
+	if (getAutoResize() && !isAudioMissing())
 	{
 		if (getTrack()->trackContainer() == Engine::patternStore())
 		{
@@ -325,10 +357,10 @@ void SampleClip::saveSettings( QDomDocument & _doc, QDomElement & _this )
 	}
 	_this.setAttribute( "len", length() );
 	_this.setAttribute( "muted", isMuted() );
-	_this.setAttribute( "src", sampleFile() );
+	_this.setAttribute("src", m_renderOrigin ? ClipRender::storedPath(audioPath()) : sampleFile());
 	_this.setAttribute( "off", startTimeOffset() );
 	_this.setAttribute("autoresize", QString::number(getAutoResize()));
-	if( sampleFile() == "" )
+	if (sampleFile() == "" && !isAudioMissing())
 	{
 		QString s;
 		_this.setAttribute("data", m_sample.toBase64());
@@ -348,6 +380,17 @@ void SampleClip::saveSettings( QDomDocument & _doc, QDomElement & _this )
 	{
 		_this.setAttribute("reversed", "true");
 	}
+	if (m_renderOrigin)
+	{
+		auto from = _doc.createElement("renderedfrom");
+		from.setAttribute("track", m_renderOrigin->trackId);
+		QDomDocument midi;
+		if (midi.setContent(m_renderOrigin->midiClip))
+		{
+			from.appendChild(_doc.importNode(midi.documentElement(), true));
+		}
+		_this.appendChild(from);
+	}
 	// TODO: start- and end-frame
 }
 
@@ -361,16 +404,34 @@ void SampleClip::loadSettings( const QDomElement & _this )
 		movePosition( _this.attribute( "pos" ).toInt() );
 	}
 
+	m_renderOrigin.reset();
+	m_missingFile.clear();
+	if (const auto from = _this.firstChildElement("renderedfrom"); !from.isNull())
+	{
+		QDomDocument midi;
+		midi.appendChild(midi.importNode(from.firstChildElement("midiclip"), true));
+		m_renderOrigin = RenderOrigin{midi.toString(-1), from.attribute("track")};
+	}
+
 	if (const auto srcFile = _this.attribute("src"); !srcFile.isEmpty())
 	{
-		if (QFileInfo(PathUtil::toAbsolute(srcFile)).exists())
+		const auto absolute = PathUtil::toAbsolute(srcFile);
+		if (QFileInfo(absolute).exists())
 		{
 			setSampleFile(srcFile);
 		}
 		else { Engine::getSong()->collectError(QString("%1: %2").arg(tr("Sample not found"), srcFile)); }
+		// keep the path, so that saving does not forget it and the file can be located later
+		if (m_renderOrigin && (!QFileInfo(absolute).exists() || sampleFile().isEmpty()))
+		{
+			const auto guard = Engine::audioEngine()->requestChangesGuard();
+			m_sample = Sample{};
+			m_sampleThumbnailCache.reset();
+			m_missingFile = absolute;
+		}
 	}
 
-	if( sampleFile().isEmpty() && _this.hasAttribute( "data" ) )
+	if (sampleFile().isEmpty() && !isAudioMissing() && _this.hasAttribute("data"))
 	{
 		auto sampleRate = _this.hasAttribute("sample_rate") ? _this.attribute("sample_rate").toInt() :
 			Engine::audioEngine()->outputSampleRate();

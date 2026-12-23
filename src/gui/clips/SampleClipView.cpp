@@ -27,6 +27,8 @@
 #include <QApplication>
 #include <QMenu>
 #include <QPainter>
+#include <QPointer>
+#include <QTimer>
 #include <QToolTip>
 #include <QWheelEvent>
 #include <algorithm>
@@ -37,6 +39,7 @@
 #include "DeprecationHelper.h"
 #include "embed.h"
 #include "PathUtil.h"
+#include "RenderClipDialog.h"
 #include "SampleClip.h"
 #include "SampleThumbnailRenderer.h"
 #include "Song.h"
@@ -74,6 +77,7 @@ void SampleClipView::updateSample()
 	setToolTip(
 		!m_clip->m_sample.sampleFile().isEmpty()
 			? PathUtil::toAbsolute(m_clip->m_sample.sampleFile())
+			: m_clip->isAudioMissing() ? tr("Rendered audio not found: %1").arg(m_clip->audioPath())
 			: tr("Double-click to open sample")
 	);
 }
@@ -104,6 +108,23 @@ void SampleClipView::constructContextMenu(QMenu* cm)
 	);
 
 	if (fixedClips()) { return; }
+
+	if (m_clip->renderOrigin())
+	{
+		cm->addSeparator();
+		// later, because restoring replaces the clip and with it this view
+		cm->addAction(tr("Restore original MIDI clip"), this, [clip = QPointer<SampleClip>{m_clip}]
+		{
+			QTimer::singleShot(0, qApp, [clip] { if (clip) { restoreMidiClip(clip); } });
+		});
+		if (m_clip->isAudioMissing())
+		{
+			cm->addAction(tr("Locate rendered audio..."), this, [clip = QPointer<SampleClip>{m_clip}]
+			{
+				QTimer::singleShot(0, qApp, [clip] { if (clip) { locateRenderedAudio(clip); } });
+			});
+		}
+	}
 
 	cm->addSeparator();
 	const auto fades = m_clip->effectiveFades();

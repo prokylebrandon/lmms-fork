@@ -26,6 +26,7 @@
 #define LMMS_PROJECT_RENDERER_H
 
 #include <atomic>
+#include <span>
 #include "AudioFileDevice.h"
 #include "AudioEngine.h"
 #include "OutputSettings.h"
@@ -34,6 +35,18 @@
 
 namespace lmms
 {
+
+
+//! Takes the place of the master output as what a ProjectRenderer writes to its file
+class RenderSource
+{
+public:
+	virtual ~RenderSource() = default;
+	//! Called before each period is rendered
+	virtual void beginPeriod() = 0;
+	//! What the period just rendered adds to the file
+	virtual std::span<const SampleFrame> period() = 0;
+};
 
 
 class LMMS_EXPORT ProjectRenderer : public QThread
@@ -62,6 +75,12 @@ public:
 
 	ProjectRenderer(const OutputSettings& _os, ExportFileFormat _file_format, const QString& _out_file);
 	~ProjectRenderer() override = default;
+
+	//! Writes @a source instead of the master output. Call before startProcessing().
+	void setSource(RenderSource* source) { m_source = source; }
+
+	//! Frames written after the end of the song, while tails rang out. Only valid once the thread has finished.
+	std::size_t tailFrames() const { return m_tailFrames; }
 
 	bool isReady() const
 	{
@@ -98,6 +117,8 @@ private:
 
 	std::atomic<int> m_progress;
 	std::atomic<bool> m_abort;
+	RenderSource* m_source = nullptr;
+	std::size_t m_tailFrames = 0;
 
 } ;
 

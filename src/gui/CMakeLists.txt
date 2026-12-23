@@ -82,6 +82,7 @@ SET(LMMS_SRCS
 	gui/modals/ControllerConnectionDialog.cpp
 	gui/modals/EffectSelectDialog.cpp
 	gui/modals/ExportProjectDialog.cpp
+	gui/modals/RenderClipDialog.cpp
 	gui/modals/FileDialog.cpp
 	gui/modals/HumanizeDialog.cpp
 	gui/modals/RenameDialog.cpp

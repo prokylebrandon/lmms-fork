@@ -27,6 +27,7 @@
 
 #include <atomic>
 #include <memory>
+#include <optional>
 #include "Clip.h"
 #include "Sample.h"
 #include "lmms_export.h"
@@ -68,6 +69,23 @@ public:
 	{
 		return "sampleclip";
 	}
+
+	//! What a clip rendered from a MIDI clip needs to turn back into it
+	struct RenderOrigin
+	{
+		QString midiClip; //!< the saved MIDI clip
+		QString trackId;  //!< the permanent ID of the track it was on
+	};
+
+	const std::optional<RenderOrigin>& renderOrigin() const { return m_renderOrigin; }
+	void setRenderOrigin(std::optional<RenderOrigin> origin) { m_renderOrigin = std::move(origin); }
+
+	//! A rendered clip whose file could not be read still knows where it was
+	bool isAudioMissing() const { return !m_missingFile.isEmpty(); }
+	QString audioPath() const { return isAudioMissing() ? m_missingFile : sampleFile(); }
+	//! Loads the clip's audio from another file, keeping its position, length and fades
+	//! @return false if the file could not be read
+	bool relocate(const QString& path);
 
 	Sample& sample()
 	{
@@ -137,6 +155,8 @@ private:
 	bool m_isPlaying;
 	int m_startFrameOffset;
 	Fades m_fades;
+	std::optional<RenderOrigin> m_renderOrigin;
+	QString m_missingFile;
 
 	std::atomic<int> m_playFadeIn{0};
 	std::atomic<int> m_playFadeOut{0};

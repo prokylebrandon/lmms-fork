@@ -209,6 +209,7 @@ void RenderManager::render(QString outputPath)
 		connect( m_activeRenderer.get(), SIGNAL(finished()),
 				this, SLOT(renderNextTrack()));
 
+		m_activeRenderer->setSource(m_source);
 		m_activeRenderer->startProcessing();
 	}
 	else

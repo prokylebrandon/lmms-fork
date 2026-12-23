@@ -27,6 +27,7 @@
 
 #include <QHash>
 #include <QStack>
+#include <memory>
 #include <set>
 
 #include "LmmsTypes.h"
@@ -38,6 +39,18 @@ namespace lmms
 
 
 class JournallingObject;
+
+
+//! An undo step that is more than the earlier state of one object, such as one that adds or removes tracks
+class JournalAction
+{
+public:
+	virtual ~JournalAction() = default;
+	//! Return false if the step no longer applies. It is then dropped.
+	virtual bool undo() = 0;
+	virtual bool redo() = 0;
+};
+
 
 
 //! @warning many parts of this class may be rewritten soon
@@ -58,6 +71,9 @@ public:
 	bool canRedo() const;
 
 	void addJournalCheckPoint( JournallingObject *jo );
+
+	//! Adds a step that has just been done
+	void addAction(std::shared_ptr<JournalAction> action);
 
 	bool isJournalling() const
 	{
@@ -120,6 +136,7 @@ private:
 		}
 		jo_id_t joID;
 		DataFile data;
+		std::shared_ptr<JournalAction> action; //!< set instead of the two above
 	} ;
 	using CheckPointStack = QStack<CheckPoint>;
 

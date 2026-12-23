@@ -740,6 +740,12 @@ bool InstrumentTrack::play( const TimePos & _start, const f_cnt_t _frames,
 					_frames / frames_per_tick ) );
 	}
 
+	// When one clip is rendered to audio, the others on its track stay out of it
+	if (const auto only = song->exportOnlyClip(); only && only->getTrack() == this)
+	{
+		std::erase_if(clips, [only](const Clip* clip) { return clip != only; });
+	}
+
 	// Handle automation: detuning
 	for (const auto& processHandle : m_processHandles)
 	{

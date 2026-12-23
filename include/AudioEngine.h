@@ -49,7 +49,8 @@ namespace lmms
 {
 
 class MidiClient;
-class AudioBusHandle;  // IWYU pragma: keep
+class AudioBusHandle;
+class RenderCapture;  // IWYU pragma: keep
 class AudioEngineWorkerThread;
 
 constexpr f_cnt_t MINIMUM_BUFFER_SIZE = 32;
@@ -131,6 +132,10 @@ public:
 	//! Set new audio device. Old device will be deleted,
 	//! unless it's stored using storeAudioDevice
 	void setAudioDevice(AudioDevice* _dev, bool startNow);
+	//! While set, one signal of the audio graph is copied out for a ProjectRenderer
+	void setRenderCapture(RenderCapture* capture) { m_renderCapture.store(capture); }
+	RenderCapture* renderCapture() const { return m_renderCapture.load(); }
+
 	void storeAudioDevice();
 	void restoreAudioDevice();
 	inline AudioDevice * audioDev()
@@ -409,6 +414,7 @@ private:
 	void doSetAudioDevice( AudioDevice *_dev );
 	AudioDevice * m_audioDev;
 	AudioDevice * m_oldAudioDev;
+	std::atomic<RenderCapture*> m_renderCapture{nullptr};
 	QString m_audioDevName;
 	bool m_audioDevStartFailed;
 

@@ -23,7 +23,9 @@
  */
 
 
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 #include <QFile>
 
@@ -157,19 +159,50 @@ void ProjectRenderer::run()
 {
 	PerfLogTimer perfLog("Project Render");
 
+	const auto engine = Engine::audioEngine();
+	const auto renderPeriod = [this, engine]() -> std::span<const SampleFrame>
+	{
+		if (!m_source) { return engine->renderNextPeriod(); }
+		m_source->beginPeriod();
+		engine->renderNextPeriod();
+		return m_source->period();
+	};
+	const auto isLoud = [](std::span<const SampleFrame> buffer)
+	{
+		constexpr auto silenceThreshold = 0.001f; // about -60 dBFS, practically inaudible
+		return std::any_of(buffer.begin(), buffer.end(), [](const SampleFrame& frame)
+		{
+			return std::abs(frame.left()) > silenceThreshold || std::abs(frame.right()) > silenceThreshold;
+		});
+	};
+
+	if (m_source)
+	{
+		// Let what was playing before die down, so that it does not end up in the file
+		const auto sampleRate = static_cast<std::size_t>(engine->outputSampleRate());
+		auto renderedFrames = std::size_t{0};
+		auto quietFrames = std::size_t{0};
+		while (!m_abort && renderedFrames < 10 * sampleRate && quietFrames < sampleRate / 4)
+		{
+			const auto buffer = renderPeriod();
+			renderedFrames += buffer.size();
+			quietFrames = isLoud(buffer) ? 0 : quietFrames + buffer.size();
+		}
+	}
+
 	Engine::getSong()->startExport();
-	// Skip first empty buffer.
-	Engine::audioEngine()->renderNextPeriod();
+	// The master output lags a period behind, so its first buffer is empty. A source has no such lag.
+	if (!m_source) { engine->renderNextPeriod(); }
 
 	m_progress = 0;
 
 	// Now start processing
-	Engine::audioEngine()->startProcessing();
+	engine->startProcessing();
 
 	// Continually track and emit progress percentage to listeners.
 	while (!Engine::getSong()->isExportDone() && !m_abort)
 	{
-		const auto buffer = Engine::audioEngine()->renderNextPeriod();
+		const auto buffer = renderPeriod();
 		m_fileDev->writeBuffer(buffer.data(), buffer.size());
 		if (m_fileDev->hasWriteError()) { break; }
 
@@ -190,21 +223,25 @@ void ProjectRenderer::run()
 		const auto sampleRate = static_cast<std::size_t>(m_fileDev->getOutputSettings().getSampleRate());
 		const auto maxFrames = 30 * sampleRate;
 		const auto quietFramesNeeded = sampleRate / 2;
-		constexpr auto silenceThreshold = 0.001f; // about -60 dBFS, practically inaudible
 
 		auto renderedFrames = std::size_t{0};
 		auto quietFrames = std::size_t{0};
+		// With a source, silence is only written once something audible follows it
+		auto held = std::vector<SampleFrame>{};
 		while (!m_abort && renderedFrames < maxFrames && quietFrames < quietFramesNeeded)
 		{
-			const auto buffer = Engine::audioEngine()->renderNextPeriod();
-			m_fileDev->writeBuffer(buffer.data(), buffer.size());
-			if (m_fileDev->hasWriteError()) { break; }
+			const auto buffer = renderPeriod();
+			const auto loud = isLoud(buffer);
 
-			auto loud = false;
-			for (const auto& frame : buffer)
+			if (m_source && !loud) { held.insert(held.end(), buffer.begin(), buffer.end()); }
+			else
 			{
-				if (std::abs(frame.left()) > silenceThreshold || std::abs(frame.right()) > silenceThreshold) { loud = true; break; }
+				if (!held.empty()) { m_fileDev->writeBuffer(held.data(), held.size()); }
+				m_fileDev->writeBuffer(buffer.data(), buffer.size());
+				m_tailFrames += held.size() + buffer.size();
+				held.clear();
 			}
+			if (m_fileDev->hasWriteError()) { break; }
 
 			renderedFrames += buffer.size();
 			quietFrames = loud ? 0 : quietFrames + buffer.size();

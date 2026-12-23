@@ -23,6 +23,10 @@
  */
 
 #include "Song.h"
+
+#include <optional>
+
+#include "ClipRender.h"
 #include <QTextStream>
 #include <QCoreApplication>
 #include <QDebug>
@@ -796,7 +800,15 @@ void Song::startExport()
 
 	auto& timeline = getTimeline(PlayMode::Song);
 
-	if (m_renderBetweenMarkers)
+	if (m_hasExportRange)
+	{
+		m_exportSongBegin = m_exportLoopBegin = m_exportRangeBegin;
+		m_exportSongEnd = m_exportLoopEnd = m_exportRangeEnd;
+
+		timeline.setTicks(m_exportRangeBegin.getTicks());
+		timeline.setFrameOffset(0);
+	}
+	else if (m_renderBetweenMarkers)
 	{
 		m_exportSongBegin = m_exportLoopBegin = timeline.loopBegin();
 		m_exportSongEnd = m_exportLoopEnd = timeline.loopEnd();
@@ -1366,7 +1378,14 @@ bool Song::guiSaveProjectAs(const QString & filename)
 
 	bool withResources = m_saveOptions.saveAsProjectBundle.value();
 
-	bool const saveResult = saveProjectFile(fileNameWithExtension, withResources);
+	bool saveResult = false;
+	{
+		// A bundle gets its own copies of everything and leaves the open project alone
+		std::optional<ClipRender::SaveScope> renders;
+		if (!withResources) { renders.emplace(fileNameWithExtension); }
+		saveResult = saveProjectFile(fileNameWithExtension, withResources);
+		if (saveResult && renders) { renders->succeeded(); }
+	}
 
 	// After saving, restore default save options.
 	m_saveOptions.setDefaultOptions();

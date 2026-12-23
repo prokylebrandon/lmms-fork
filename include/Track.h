@@ -228,6 +228,11 @@ public:
 		return name();
 	}
 
+	//! An ID that stays with this track through saving and undo. Made the first time it is asked for.
+	const QString& permanentId();
+	//! The permanent ID if the track has one, else an empty string
+	const QString& existingPermanentId() const { return m_permanentId; }
+
 	using Model::dataChanged;
 
 	inline int getHeight()
@@ -307,6 +312,7 @@ private:
 	TrackContainer* m_trackContainer;
 	Type m_type;
 	QString m_name;
+	QString m_permanentId;
 	int m_height;
 
 protected:

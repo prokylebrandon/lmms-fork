@@ -30,6 +30,7 @@
 #include "Track.h"
 
 #include <QDomElement>
+#include <QUuid>
 #include <QVariant>
 
 #include "AutomationClip.h"
@@ -139,10 +140,19 @@ Track* Track::clone()
 	QDomDocument doc;
 	QDomElement parent = doc.createElement("clonedtrack");
 	cloneState(doc, parent);
+	// the copy is a track of its own
+	parent.firstChild().toElement().removeAttribute("uid");
 	Track* t = create(parent.firstChild().toElement(), m_trackContainer);
 
 	AutomationClip::resolveAllIDs();
 	return t;
+}
+
+
+const QString& Track::permanentId()
+{
+	if (m_permanentId.isEmpty()) { m_permanentId = QUuid::createUuid().toString(QUuid::WithoutBraces); }
+	return m_permanentId;
 }
 
 
@@ -178,6 +188,8 @@ void Track::saveTrack(QDomDocument& doc, QDomElement& element, bool presetMode)
 	{
 		return;
 	}
+
+	if (!m_permanentId.isEmpty()) { element.setAttribute("uid", m_permanentId); }
 
 	// now save settings of all Clip's
 	for (const auto& clip : m_clips)
@@ -224,6 +236,8 @@ void Track::loadTrack(const QDomElement& element, bool presetMode)
 
 		return;
 	}
+
+	m_permanentId = element.attribute("uid");
 
 	{
 		auto guard = Engine::audioEngine()->requestChangesGuard();

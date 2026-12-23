@@ -133,6 +133,8 @@ private slots:
 	void setThemeDir(const QString & themeDir);
 	void openBackgroundPicFile();
 	void setBackgroundPicFile(const QString & backgroundPicFile);
+	void openRenderDir();
+	void setRenderDir(const QString& renderDir);
 
 	void showRestartWarning();
 
@@ -220,6 +222,7 @@ private:
 #endif
 	QString m_themeDir;
 	QString m_backgroundPicFile;
+	QString m_renderDir;
 
 	QLineEdit * m_workingDirLineEdit;
 	QLineEdit * m_vstDirLineEdit;
@@ -232,6 +235,7 @@ private:
 	QLineEdit * m_sf2FileLineEdit;
 #endif
 	QLineEdit * m_backgroundPicFileLineEdit;
+	QLineEdit* m_renderDirLineEdit;
 
 	QLabel * restartWarningLbl;
 };

@@ -27,6 +27,7 @@
 #include <QDomElement>
 
 #include "AudioEngine.h"
+#include "ClipRender.h"
 #include "AudioEngineWorkerThread.h"
 #include "Mixer.h"
 #include "Song.h"
@@ -165,6 +166,9 @@ void MixerChannel::doProcessing()
 {
 	const f_cnt_t fpp = Engine::audioEngine()->framesPerPeriod();
 
+	const auto capture = Engine::audioEngine()->renderCapture();
+	const bool captured = capture && capture->captures(this);
+
 	if( m_muted == false )
 	{
 		for( MixerRoute * senderRoute : m_receives )
@@ -173,7 +177,8 @@ void MixerChannel::doProcessing()
 			FloatModel * sendModel = senderRoute->amount();
 			if( ! sendModel ) qFatal( "Error: no send model found from %d to %d", senderRoute->senderIndex(), m_channelIndex );
 
-			if (sender->m_buffer.hasAnySignal() || sender->m_stillRunning)
+			// other channels stay out of a captured one
+			if (!captured && (sender->m_buffer.hasAnySignal() || sender->m_stillRunning))
 			{
 				auto buffer = m_buffer.interleavedBuffer().asSampleFrames();
 
@@ -213,6 +218,7 @@ void MixerChannel::doProcessing()
 		const float v = m_volumeModel.value();
 
 		m_stillRunning = m_fxChain.processAudioBuffer(m_buffer);
+		if (captured) { capture->channelOutput(m_buffer, m_volumeModel); }
 
 		const auto peakSamples = SampleFrame{m_buffer.absPeakValue(0), m_buffer.absPeakValue(1)};
 		m_peakLeft = std::max(m_peakLeft, peakSamples[0] * v);

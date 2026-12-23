@@ -58,6 +58,9 @@ public:
 
 	void abortProcessing();
 
+	//! Writes @a source instead of the master output. Call before rendering.
+	void setSource(RenderSource* source) { m_source = source; }
+
 signals:
 	void progressChanged( int );
 	void finished();
@@ -74,6 +77,7 @@ private:
 
 	const OutputSettings m_outputSettings;
 	ProjectRenderer::ExportFileFormat m_format;
+	RenderSource* m_source = nullptr;
 	QString m_outputPath;
 
 	std::unique_ptr<ProjectRenderer> m_activeRenderer;

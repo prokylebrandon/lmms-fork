@@ -129,6 +129,20 @@ bool ProjectJournal::stepCheckPoints(CheckPointStack& from, CheckPointStack& to)
 	{
 		CheckPoint c = from.pop();
 
+		if (c.action)
+		{
+			bool done = false;
+			{
+				const JournallingSuspender suspender(*this);
+				const ScopedFlag restoring(m_restoring, true);
+				done = &from == &m_undoCheckPoints ? c.action->undo() : c.action->redo();
+			}
+			if (!done) { continue; }
+			to.push(c);
+			if (auto* song = Engine::getSong()) { song->setModified(); }
+			return true;
+		}
+
 		// journallingObject() looks up without inserting; operator[] on the id
 		// map would add a null entry for every unknown id.
 		JournallingObject* jo = journallingObject(c.joID);
@@ -231,6 +245,20 @@ void ProjectJournal::addJournalCheckPoint( JournallingObject *jo )
 	if( m_undoCheckPoints.size() > MAX_UNDO_STATES )
 	{
 		m_undoCheckPoints.remove( 0, m_undoCheckPoints.size() - MAX_UNDO_STATES );
+	}
+}
+
+void ProjectJournal::addAction(std::shared_ptr<JournalAction> action)
+{
+	if (!action || !isJournalling() || m_restoring) { return; }
+
+	m_redoCheckPoints.clear();
+	CheckPoint checkPoint;
+	checkPoint.action = std::move(action);
+	m_undoCheckPoints.push(checkPoint);
+	if (m_undoCheckPoints.size() > MAX_UNDO_STATES)
+	{
+		m_undoCheckPoints.remove(0, m_undoCheckPoints.size() - MAX_UNDO_STATES);
 	}
 }
 
