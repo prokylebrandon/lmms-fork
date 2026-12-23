@@ -960,16 +960,7 @@ void MidiClipView::paintEvent( QPaintEvent * )
 		QColor noteBorderColor = muted ? getMutedNoteBorderColor()
 									   : (hasCustomColor() ? c.lighter(200) : getNoteBorderColor());
 
-		bool const drawAsLines = height() < 64;
-		if (drawAsLines)
-		{
-			p.setPen(noteFillColor);
-		}
-		else
-		{
-			p.setPen(noteBorderColor);
-			p.setRenderHint(QPainter::Antialiasing);
-		}
+		p.setPen(noteBorderColor);
 
 		// Needed for Qt5 although the documentation for QPainter::setPen(QColor) as it's used above
 		// states that it should already set a width of 0.
@@ -978,6 +969,9 @@ void MidiClipView::paintEvent( QPaintEvent * )
 		p.setPen(pen);
 
 		float const noteHeight = 1. / adjustedNoteRange;
+		// size of one pixel in the scaled coordinates
+		float const pixelWidth = 1.f / width();
+		float const pixelHeight = 1.f / std::max(1.f, height() - distanceToTop - 2 * notesBorder);
 
 		// scan through all the notes and draw them on the clip
 		for (Note const * currentNote : noteCollection)
@@ -991,17 +985,11 @@ void MidiClipView::paintEvent( QPaintEvent * )
 
 			float const noteStartY = invertedMappedNoteKey * noteHeight;
 
-			QRectF noteRectF( noteStartX, noteStartY, noteLength, noteHeight);
-			if (drawAsLines)
-			{
-				p.drawLine(QPointF(noteStartX, noteStartY + 0.5 * noteHeight),
-					   QPointF(noteStartX + noteLength, noteStartY + 0.5 * noteHeight));
-			}
-			else
-			{
-				p.fillRect( noteRectF, noteFillColor );
-				p.drawRect( noteRectF );
-			}
+			QRectF noteRectF(noteStartX, noteStartY,
+				std::max(noteLength, pixelWidth), std::max(noteHeight, pixelHeight));
+			p.fillRect(noteRectF, noteFillColor);
+			// on a small note the outline, which is close to the background colour, would cover most of the fill
+			if (noteHeight >= 8 * pixelHeight && noteLength >= 8 * pixelWidth) { p.drawRect(noteRectF); }
 		}
 
 		p.restore();
