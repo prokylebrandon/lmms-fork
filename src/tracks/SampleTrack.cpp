@@ -91,6 +91,7 @@ bool SampleTrack::play( const TimePos & _start, const f_cnt_t _frames,
 			return false;
 		}
 		clips.push_back(sClip);
+		sClip->updatePlaybackFades();
 		if (trackContainer() == Engine::patternStore())
 		{
 			auto bufferFramesPerTick = Engine::framesPerTick(sClip->sample().sampleRate());
@@ -111,6 +112,8 @@ bool SampleTrack::play( const TimePos & _start, const f_cnt_t _frames,
 
 			if( _start >= sClip->startPosition() && _start < sClip->endPosition() )
 			{
+				// follows edits and overlapping clips while playing
+				sClip->updatePlaybackFades();
 				if( sClip->isPlaying() == false && _start >= (sClip->startPosition() + sClip->startTimeOffset()) )
 				{
 					auto bufferFramesPerTick = Engine::framesPerTick(sClip->sample().sampleRate());
@@ -206,6 +209,7 @@ void SampleTrack::saveTrackSpecificSettings(QDomDocument& doc, QDomElement& this
 	m_volumeModel.saveSettings(doc, thisElem, "vol");
 	m_panningModel.saveSettings(doc, thisElem, "pan");
 	m_mixerChannelModel.saveSettings(doc, thisElem, "mixch");
+	if (m_autoCrossfade) { thisElem.setAttribute("autocrossfade", 1); }
 }
 
 
@@ -214,6 +218,7 @@ void SampleTrack::saveTrackSpecificSettings(QDomDocument& doc, QDomElement& this
 void SampleTrack::loadTrackSpecificSettings(const QDomElement & thisElem)
 {
 	QDomNode node = thisElem.firstChild();
+	setAutoCrossfade(thisElem.attribute("autocrossfade").toInt() != 0);
 	m_audioBusHandle.effects()->clear();
 	while(!node.isNull())
 	{
@@ -251,6 +256,18 @@ void SampleTrack::setPlayingClips( bool isPlaying )
 		Clip * clip = getClip( i );
 		auto sClip = dynamic_cast<SampleClip*>(clip);
 		sClip->setIsPlaying( isPlaying );
+	}
+}
+
+
+
+
+void SampleTrack::setAutoCrossfade(bool on)
+{
+	m_autoCrossfade = on;
+	for (const auto clip : getClips())
+	{
+		static_cast<SampleClip*>(clip)->updatePlaybackFades();
 	}
 }
 

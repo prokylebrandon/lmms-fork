@@ -15,6 +15,7 @@ set(LMMS_TESTS
 	src/core/MemoryPoolTest.cpp
 	src/tracks/AutomationTrackTest.cpp
 	src/plugins/AfpCompatibilityTest.cpp
+	src/core/SampleClipFadeTest.cpp
 	src/core/SampleProcessorTest.cpp
 	src/core/TimeStretcherTest.cpp
 )

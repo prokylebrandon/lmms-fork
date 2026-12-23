@@ -25,9 +25,11 @@
 #ifndef LMMS_SAMPLE_CLIP_H
 #define LMMS_SAMPLE_CLIP_H
 
+#include <atomic>
 #include <memory>
 #include "Clip.h"
 #include "Sample.h"
+#include "lmms_export.h"
 
 namespace lmms
 {
@@ -43,7 +45,7 @@ class SampleClipView;
 } // namespace gui
 
 
-class SampleClip : public Clip
+class LMMS_EXPORT SampleClip : public Clip
 {
 	Q_OBJECT
 	mapPropertyFromModel(bool,isRecord,setRecord,m_recordModel);
@@ -73,6 +75,27 @@ public:
 	}
 
 	const SampleThumbnailCache* sampleThumbnailCache() const { return m_sampleThumbnailCache.get(); }
+
+	//! Fade lengths in ticks and their curves, see fadeShape()
+	struct Fades
+	{
+		int in = 0;
+		int out = 0;
+		float inCurve = 0.f;
+		float outCurve = 0.f;
+	};
+
+	//! The fades set on this clip
+	Fades manualFades() const;
+	void setManualFades(const Fades& fades);
+	//! The fades that are heard: a side without its own fade is crossfaded if the track does that
+	Fades effectiveFades() const;
+	//! The effective fades as last handed to the audio thread
+	Fades playbackFades() const;
+	//! Hands the effective fades to the audio thread
+	void updatePlaybackFades();
+	//! Sets fades on this clip and the clips it overlaps, so that they crossfade
+	void crossfadeWithOverlaps();
 
 	TimePos sampleLength() const;
 	void setSampleStartFrame( f_cnt_t startFrame );
@@ -113,6 +136,15 @@ private:
 	BoolModel m_recordModel;
 	bool m_isPlaying;
 	int m_startFrameOffset;
+	Fades m_fades;
+
+	std::atomic<int> m_playFadeIn{0};
+	std::atomic<int> m_playFadeOut{0};
+	std::atomic<float> m_playFadeInCurve{0.f};
+	std::atomic<float> m_playFadeOutCurve{0.f};
+
+	//! Ticks shared with the clip that runs into this one's start, and the one that takes over at its end
+	Fades overlaps() const;
 
 	friend class gui::SampleClipView;
 

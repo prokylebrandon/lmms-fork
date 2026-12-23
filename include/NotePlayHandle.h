@@ -277,6 +277,8 @@ public:
 		double length = 0.0;    //!< Clip length in ticks
 		double fadeIn = 0.0;    //!< Fade lengths in ticks
 		double fadeOut = 0.0;
+		float fadeInCurve = 0.f;
+		float fadeOutCurve = 0.f;
 		double skipTicks = 0.0; //!< How far into its sound the note starts
 		float gain = 1.f;
 
@@ -298,13 +300,15 @@ public:
 		double previousFadeIn = 0.0;
 		double previousFadeOut = 0.0;
 		double previousLength = 0.0;
+		float previousFadeInCurve = 0.f;
+		float previousFadeOutCurve = 0.f;
 	};
 
 	const ClipPlayback& clipPlayback() const { return m_clipPlayback; }
 	void setClipPlayback(ClipPlayback clipPlayback) { m_clipPlayback = std::move(clipPlayback); }
 	//! Takes over the clip's current levels and sample settings, for this note and its chord or arpeggio notes
 	void updateClipLevels(float gain, double fadeIn, double fadeOut, double length,
-		const std::shared_ptr<Instrument>& instrument);
+		const std::shared_ptr<Instrument>& instrument, float fadeInCurve = 0.f, float fadeOutCurve = 0.f);
 	//! Applies edits made to the note this one was started from
 	void updateFromNote(const Note& note);
 	//! Whether the playhead has moved away from under this note since it was started

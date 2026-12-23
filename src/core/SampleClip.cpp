@@ -27,6 +27,7 @@
 #include <QDomElement>
 #include <QFileInfo>
 
+#include "FadeCurve.h"
 #include "PatternStore.h"
 #include "PathUtil.h"
 #include "SampleCache.h"
@@ -80,6 +81,7 @@ SampleClip::SampleClip(const SampleClip& orig) :
 	m_isPlaying(orig.m_isPlaying),
 	m_startFrameOffset(orig.m_startFrameOffset)
 {
+	setManualFades(orig.m_fades);
 	saveJournallingState( false );
 	setSampleFile( "" );
 	restoreJournallingState();
@@ -333,6 +335,11 @@ void SampleClip::saveSettings( QDomDocument & _doc, QDomElement & _this )
 	}
 
 	_this.setAttribute( "sample_rate", m_sample.sampleRate());
+	// Only written when set, so that projects without fades are saved as before
+	if (m_fades.in > 0) { _this.setAttribute("fadein", m_fades.in); }
+	if (m_fades.out > 0) { _this.setAttribute("fadeout", m_fades.out); }
+	if (m_fades.inCurve != 0.f) { _this.setAttribute("fadeincurve", static_cast<double>(m_fades.inCurve)); }
+	if (m_fades.outCurve != 0.f) { _this.setAttribute("fadeoutcurve", static_cast<double>(m_fades.outCurve)); }
 	if (const auto& c = color())
 	{
 		_this.setAttribute("color", c->name());
@@ -374,6 +381,8 @@ void SampleClip::loadSettings( const QDomElement & _this )
 	setMuted( _this.attribute( "muted" ).toInt() );
 	setStartTimeOffset( _this.attribute( "off" ).toInt() );
 	setAutoResize(_this.attribute("autoresize", "1").toInt());
+	setManualFades({_this.attribute("fadein").toInt(), _this.attribute("fadeout").toInt(),
+		_this.attribute("fadeincurve").toFloat(), _this.attribute("fadeoutcurve").toFloat()});
 
 	if (_this.hasAttribute("color"))
 	{
@@ -384,6 +393,126 @@ void SampleClip::loadSettings( const QDomElement & _this )
 	{
 		m_sample.setReversed(true);
 		emit wasReversed(); // tell SampleClipView to update the view
+	}
+}
+
+
+
+
+SampleClip::Fades SampleClip::manualFades() const
+{
+	return m_fades;
+}
+
+
+
+
+void SampleClip::setManualFades(const Fades& fades)
+{
+	m_fades = {std::max(0, fades.in), std::max(0, fades.out),
+		std::clamp(fades.inCurve, -1.f, 1.f), std::clamp(fades.outCurve, -1.f, 1.f)};
+	updatePlaybackFades();
+	emit dataChanged();
+}
+
+
+
+
+SampleClip::Fades SampleClip::overlaps() const
+{
+	auto result = Fades{};
+	const int start = startPosition();
+	const int end = endPosition();
+	for (const auto clip : getTrack()->getClips())
+	{
+		if (clip == this || clip->isMuted()) { continue; }
+		const int otherStart = clip->startPosition();
+		const int otherEnd = clip->endPosition();
+		// Clips that contain one another have no edge to fade across
+		if (otherStart < start && otherEnd > start && otherEnd < end)
+		{
+			result.in = std::max(result.in, otherEnd - start);
+		}
+		else if (otherStart > start && otherStart < end && otherEnd > end)
+		{
+			result.out = std::max(result.out, end - otherStart);
+		}
+	}
+	return result;
+}
+
+
+
+
+SampleClip::Fades SampleClip::effectiveFades() const
+{
+	auto fades = m_fades;
+	const auto track = dynamic_cast<SampleTrack*>(getTrack());
+	if (track && track->autoCrossfade() && track->trackContainer() != Engine::patternStore() && !isMuted())
+	{
+		const auto shared = overlaps();
+		if (fades.in == 0 && shared.in > 0) { fades.in = shared.in; fades.inCurve = EqualPowerFadeCurve; }
+		if (fades.out == 0 && shared.out > 0) { fades.out = shared.out; fades.outCurve = EqualPowerFadeCurve; }
+	}
+	// Kept as set, but never longer than the clip is now
+	fades.in = std::min(fades.in, static_cast<int>(length()));
+	fades.out = std::min(fades.out, static_cast<int>(length()));
+	return fades;
+}
+
+
+
+
+SampleClip::Fades SampleClip::playbackFades() const
+{
+	return {m_playFadeIn.load(std::memory_order_relaxed), m_playFadeOut.load(std::memory_order_relaxed),
+		m_playFadeInCurve.load(std::memory_order_relaxed), m_playFadeOutCurve.load(std::memory_order_relaxed)};
+}
+
+
+
+
+void SampleClip::updatePlaybackFades()
+{
+	const auto fades = effectiveFades();
+	m_playFadeIn.store(fades.in, std::memory_order_relaxed);
+	m_playFadeOut.store(fades.out, std::memory_order_relaxed);
+	m_playFadeInCurve.store(fades.inCurve, std::memory_order_relaxed);
+	m_playFadeOutCurve.store(fades.outCurve, std::memory_order_relaxed);
+}
+
+
+
+
+void SampleClip::crossfadeWithOverlaps()
+{
+	const auto shared = overlaps();
+	auto fades = m_fades;
+	if (shared.in > 0) { fades.in = shared.in; fades.inCurve = EqualPowerFadeCurve; }
+	if (shared.out > 0) { fades.out = shared.out; fades.outCurve = EqualPowerFadeCurve; }
+	setManualFades(fades);
+
+	// The other side of each crossfade
+	for (const auto clip : getTrack()->getClips())
+	{
+		const auto other = dynamic_cast<SampleClip*>(clip);
+		if (!other || other == this || other->isMuted()) { continue; }
+		auto theirs = other->m_fades;
+		const int in = endPosition() - other->startPosition();
+		const int out = other->endPosition() - startPosition();
+		if (shared.out > 0 && other->startPosition() > startPosition() && in > 0 && other->endPosition() > endPosition())
+		{
+			theirs.in = in;
+			theirs.inCurve = EqualPowerFadeCurve;
+		}
+		else if (shared.in > 0 && other->startPosition() < startPosition() && out > 0
+			&& other->endPosition() < endPosition())
+		{
+			theirs.out = out;
+			theirs.outCurve = EqualPowerFadeCurve;
+		}
+		else { continue; }
+		other->setManualFades(theirs);
 	}
 }
 

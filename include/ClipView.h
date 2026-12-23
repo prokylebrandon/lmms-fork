@@ -25,6 +25,7 @@
 #ifndef LMMS_GUI_CLIP_VIEW_H
 #define LMMS_GUI_CLIP_VIEW_H
 
+#include <functional>
 #include <optional>
 
 #include <QVector>
@@ -35,6 +36,7 @@
 
 
 class QMenu;
+class QPainter;
 
 namespace lmms
 {
@@ -157,6 +159,12 @@ public slots:
 	void resetColor();
 
 protected:
+	//! Draws the line of a fade between the two x positions, see fadeShape()
+	void paintFadeCurve(QPainter& painter, double left, double right, float curve, bool fadingIn) const;
+	//! Adds a submenu of curve presets for one fade
+	void addFadeCurveMenu(QMenu* menu, const QString& title, float current, std::function<void(float)> apply);
+	//! The curve after turning the mouse wheel over a fade handle
+	static float wheeledFadeCurve(float curve, int wheelDelta);
 	enum class ContextMenuAction
 	{
 		Remove,

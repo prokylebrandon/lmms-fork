@@ -59,9 +59,24 @@ protected:
 	void dropEvent( QDropEvent * _de ) override;
 	void mouseDoubleClickEvent( QMouseEvent * ) override;
 	void paintEvent( QPaintEvent * ) override;
+	void mouseMoveEvent(QMouseEvent* me) override;
+	void wheelEvent(QWheelEvent* we) override;
+	void clipWasSplit(Clip* rightPart) override;
 
 
 private:
+	enum class Handle { None, FadeIn, FadeOut };
+
+	bool showsFadeHandles() const;
+	QRect handleRect(Handle handle) const;
+	Handle handleAt(const QPoint& pos) const;
+	void dragHandle(const QPoint& pos);
+	//! Changes the curve of one fade, making an automatic crossfade on that side the clip's own
+	void setCurve(Handle handle, float curve);
+	void fadesEdited();
+	void paintFades(QPainter& painter);
+
+	Handle m_handle = Handle::None;
 	SampleClip * m_clip;
 	QPixmap m_paintPixmap;
 	long m_paintPixmapXPosition;

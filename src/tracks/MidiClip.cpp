@@ -114,6 +114,8 @@ MidiClip::MidiClip( const MidiClip& other ) :
 	m_clipGain = other.clipGain();
 	m_fadeInTicks = other.fadeInTicks();
 	m_fadeOutTicks = other.fadeOutTicks();
+	m_fadeInCurve = other.fadeInCurve();
+	m_fadeOutCurve = other.fadeOutCurve();
 	m_keepsSamplePosition = other.m_keepsSamplePosition;
 	if (other.m_clipInstrument)
 	{
@@ -509,6 +511,8 @@ void MidiClip::exportToXML(QDomDocument& doc, QDomElement& midiClipElement, bool
 	if (m_clipGain != 1.f) { midiClipElement.setAttribute("gain", static_cast<double>(m_clipGain)); }
 	if (m_fadeInTicks > 0) { midiClipElement.setAttribute("fadein", m_fadeInTicks); }
 	if (m_fadeOutTicks > 0) { midiClipElement.setAttribute("fadeout", m_fadeOutTicks); }
+	if (fadeInCurve() != 0.f) { midiClipElement.setAttribute("fadeincurve", static_cast<double>(fadeInCurve())); }
+	if (fadeOutCurve() != 0.f) { midiClipElement.setAttribute("fadeoutcurve", static_cast<double>(fadeOutCurve())); }
 	if (m_keepsSamplePosition) { midiClipElement.setAttribute("keepsample", 1); }
 	midiClipElement.setAttribute("steps", m_steps);
 	midiClipElement.setAttribute("len", length());
@@ -580,6 +584,8 @@ void MidiClip::loadSettings( const QDomElement & _this )
 	m_clipGain = std::clamp(_this.attribute("gain", "1").toFloat(), 0.f, 2.f);
 	m_fadeInTicks = std::max(0, _this.attribute("fadein").toInt());
 	m_fadeOutTicks = std::max(0, _this.attribute("fadeout").toInt());
+	m_fadeInCurve = std::clamp(_this.attribute("fadeincurve").toFloat(), -1.f, 1.f);
+	m_fadeOutCurve = std::clamp(_this.attribute("fadeoutcurve").toFloat(), -1.f, 1.f);
 	m_keepsSamplePosition = _this.attribute("keepsample").toInt() != 0;
 	if( m_steps == 0 )
 	{

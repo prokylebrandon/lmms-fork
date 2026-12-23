@@ -27,10 +27,14 @@
 #include <QApplication>
 #include <QMenu>
 #include <QPainter>
+#include <QToolTip>
+#include <QWheelEvent>
+#include <algorithm>
 
 #include "FileDialog.h"
 #include "GuiApplication.h"
 #include "AutomationEditor.h"
+#include "DeprecationHelper.h"
 #include "embed.h"
 #include "PathUtil.h"
 #include "SampleClip.h"
@@ -99,6 +103,24 @@ void SampleClipView::constructContextMenu(QMenu* cm)
 		SLOT(setAutomationGhost())
 	);
 
+	if (fixedClips()) { return; }
+
+	cm->addSeparator();
+	const auto fades = m_clip->effectiveFades();
+	addFadeCurveMenu(cm, tr("Fade in curve"), fades.inCurve,
+		[this](float curve) { m_clip->addJournalCheckPoint(); setCurve(Handle::FadeIn, curve); });
+	addFadeCurveMenu(cm, tr("Fade out curve"), fades.outCurve,
+		[this](float curve) { m_clip->addJournalCheckPoint(); setCurve(Handle::FadeOut, curve); });
+	cm->addAction(tr("Crossfade with overlapping clips"), this, [this] {
+		m_clip->getTrack()->addJournalCheckPoint();
+		m_clip->crossfadeWithOverlaps();
+		fadesEdited();
+	});
+	cm->addAction(tr("Reset fades"), this, [this] {
+		m_clip->addJournalCheckPoint();
+		m_clip->setManualFades({});
+		fadesEdited();
+	});
 }
 
 
@@ -151,6 +173,16 @@ void SampleClipView::mousePressEvent( QMouseEvent * _me )
 	}
 	else
 	{
+		if (_me->button() == Qt::LeftButton && _me->modifiers() == Qt::NoModifier
+			&& !m_trackView->trackContainerView()->knifeMode())
+		{
+			m_handle = handleAt(position(_me));
+			if (m_handle != Handle::None)
+			{
+				m_clip->addJournalCheckPoint();
+				return;
+			}
+		}
 		if( _me->button() == Qt::MiddleButton && _me->modifiers() == Qt::ControlModifier )
 		{
 			auto sClip = dynamic_cast<SampleClip*>(getClip());
@@ -168,6 +200,12 @@ void SampleClipView::mousePressEvent( QMouseEvent * _me )
 
 void SampleClipView::mouseReleaseEvent(QMouseEvent *_me)
 {
+	if (m_handle != Handle::None)
+	{
+		m_handle = Handle::None;
+		QToolTip::hideText();
+		return;
+	}
 	if( _me->button() == Qt::MiddleButton && !_me->modifiers() )
 	{
 		auto sClip = dynamic_cast<SampleClip*>(getClip());
@@ -182,9 +220,21 @@ void SampleClipView::mouseReleaseEvent(QMouseEvent *_me)
 
 
 
-void SampleClipView::mouseDoubleClickEvent( QMouseEvent * )
+void SampleClipView::mouseDoubleClickEvent( QMouseEvent * me )
 {
 	if (m_trackView->trackContainerView()->knifeMode()) { return; }
+
+	// double-clicking a fade handle resets that fade
+	if (const auto handle = handleAt(position(me)); handle != Handle::None)
+	{
+		m_clip->addJournalCheckPoint();
+		auto fades = m_clip->manualFades();
+		if (handle == Handle::FadeIn) { fades.in = 0; fades.inCurve = 0.f; }
+		else { fades.out = 0; fades.outCurve = 0.f; }
+		m_clip->setManualFades(fades);
+		fadesEdited();
+		return;
+	}
 
 	const QString selectedAudioFile = FileDialog::openAudioFile();
 
@@ -211,6 +261,7 @@ void SampleClipView::paintEvent( QPaintEvent * pe )
 	if( !needsUpdate() )
 	{
 		painter.drawPixmap(m_paintPixmapXPosition, 0, m_paintPixmap);
+		paintFades(painter);
 		return;
 	}
 
@@ -346,6 +397,177 @@ void SampleClipView::paintEvent( QPaintEvent * pe )
 	p.end();
 
 	painter.drawPixmap(m_paintPixmapXPosition, 0, m_paintPixmap);
+	paintFades(painter);
+}
+
+
+
+
+bool SampleClipView::showsFadeHandles() const
+{
+	// too narrow a clip would have no room left for moving it
+	return width() >= 40 && m_trackView->trackContainerView()->knifeMode() == false
+		&& !const_cast<SampleClipView*>(this)->fixedClips();
+}
+
+
+
+
+QRect SampleClipView::handleRect(Handle handle) const
+{
+	constexpr int size = 9;
+	const double pxPerTick = (width() - BORDER_WIDTH) / static_cast<double>(std::max(1, static_cast<int>(m_clip->length())));
+	const auto fades = m_clip->effectiveFades();
+
+	int x = handle == Handle::FadeIn ? BORDER_WIDTH + static_cast<int>(fades.in * pxPerTick)
+		: width() - size - static_cast<int>(fades.out * pxPerTick);
+	x = std::clamp(x, 0, std::max(0, width() - size));
+	return QRect(x, 1, size, size);
+}
+
+
+
+
+SampleClipView::Handle SampleClipView::handleAt(const QPoint& pos) const
+{
+	if (!showsFadeHandles()) { return Handle::None; }
+	for (const auto handle : {Handle::FadeIn, Handle::FadeOut})
+	{
+		if (handleRect(handle).contains(pos)) { return handle; }
+	}
+	return Handle::None;
+}
+
+
+
+
+void SampleClipView::dragHandle(const QPoint& pos)
+{
+	const int length = std::max(1, static_cast<int>(m_clip->length()));
+	const double ticksPerPx = length / static_cast<double>(std::max(1, width() - BORDER_WIDTH));
+	const bool fadingIn = m_handle == Handle::FadeIn;
+
+	auto fades = m_clip->manualFades();
+	const int other = fadingIn ? fades.out : fades.in;
+	const int px = fadingIn ? pos.x() - BORDER_WIDTH : width() - pos.x();
+	const int ticks = std::clamp(static_cast<int>(px * ticksPerPx), 0, std::max(0, length - other));
+	(fadingIn ? fades.in : fades.out) = ticks;
+	m_clip->setManualFades(fades);
+	fadesEdited();
+
+	const auto bars = QString::number(ticks / static_cast<double>(TimePos::ticksPerBar()), 'f', 2);
+	QToolTip::showText(mapToGlobal(pos),
+		fadingIn ? tr("Fade in: %1 bars").arg(bars) : tr("Fade out: %1 bars").arg(bars), this);
+}
+
+
+
+
+void SampleClipView::setCurve(Handle handle, float curve)
+{
+	auto fades = m_clip->manualFades();
+	const auto heard = m_clip->effectiveFades();
+	if (handle == Handle::FadeIn)
+	{
+		if (fades.in == 0) { fades.in = heard.in; }
+		fades.inCurve = curve;
+	}
+	else
+	{
+		if (fades.out == 0) { fades.out = heard.out; }
+		fades.outCurve = curve;
+	}
+	m_clip->setManualFades(fades);
+	fadesEdited();
+}
+
+
+
+
+void SampleClipView::fadesEdited()
+{
+	Engine::getSong()->setModified();
+	update();
+}
+
+
+
+
+void SampleClipView::paintFades(QPainter& painter)
+{
+	if (fixedClips()) { return; }
+	const double pxPerTick = (width() - BORDER_WIDTH) / static_cast<double>(std::max(1, static_cast<int>(m_clip->length())));
+	const auto fades = m_clip->effectiveFades();
+
+	painter.save();
+	painter.setRenderHint(QPainter::Antialiasing);
+	if (fades.in > 0)
+	{
+		paintFadeCurve(painter, BORDER_WIDTH, BORDER_WIDTH + fades.in * pxPerTick, fades.inCurve, true);
+	}
+	if (fades.out > 0)
+	{
+		paintFadeCurve(painter, width() - fades.out * pxPerTick, width(), fades.outCurve, false);
+	}
+	if (showsFadeHandles())
+	{
+		painter.setPen(Qt::black);
+		painter.setBrush(QColor(255, 255, 255, 190));
+		for (const auto handle : {Handle::FadeIn, Handle::FadeOut})
+		{
+			painter.drawRect(handleRect(handle).adjusted(1, 1, -2, -2));
+		}
+	}
+	painter.restore();
+}
+
+
+
+
+void SampleClipView::mouseMoveEvent(QMouseEvent* me)
+{
+	if (m_handle != Handle::None)
+	{
+		dragHandle(position(me));
+		return;
+	}
+	ClipView::mouseMoveEvent(me);
+}
+
+
+
+
+void SampleClipView::wheelEvent(QWheelEvent* we)
+{
+	const auto handle = handleAt(we->position().toPoint());
+	const int delta = we->angleDelta().y();
+	if (handle == Handle::None || delta == 0)
+	{
+		ClipView::wheelEvent(we);
+		return;
+	}
+	m_clip->addJournalCheckPoint();
+	const auto fades = m_clip->effectiveFades();
+	const float curve = wheeledFadeCurve(handle == Handle::FadeIn ? fades.inCurve : fades.outCurve, delta);
+	setCurve(handle, curve);
+	QToolTip::showText(mapToGlobal(we->position().toPoint()), tr("Curve: %1").arg(static_cast<double>(curve)), this);
+	we->accept();
+}
+
+
+
+
+void SampleClipView::clipWasSplit(Clip* rightPart)
+{
+	const auto right = dynamic_cast<SampleClip*>(rightPart);
+	if (!right) { return; }
+	// the fade in stays with the left part, the fade out with the right
+	auto rightFades = right->manualFades();
+	rightFades.in = 0;
+	right->setManualFades(rightFades);
+	auto leftFades = m_clip->manualFades();
+	leftFades.out = 0;
+	m_clip->setManualFades(leftFades);
 }
 
 

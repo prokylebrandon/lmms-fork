@@ -144,6 +144,14 @@ public:
 		m_fadeOutTicks.store(std::max(0, fadeOut), std::memory_order_relaxed);
 		emit dataChanged();
 	}
+	float fadeInCurve() const { return m_fadeInCurve.load(std::memory_order_relaxed); }
+	float fadeOutCurve() const { return m_fadeOutCurve.load(std::memory_order_relaxed); }
+	void setFadeCurves(float fadeIn, float fadeOut)
+	{
+		m_fadeInCurve.store(std::clamp(fadeIn, -1.f, 1.f), std::memory_order_relaxed);
+		m_fadeOutCurve.store(std::clamp(fadeOut, -1.f, 1.f), std::memory_order_relaxed);
+		emit dataChanged();
+	}
 	//! Whether a note cut off by the clip's start carries on there instead of starting over
 	bool keepsSamplePosition() const { return m_keepsSamplePosition; }
 	void setKeepsSamplePosition(bool keeps) { m_keepsSamplePosition = keeps; }
@@ -209,6 +217,8 @@ private:
 	std::atomic<float> m_clipGain{1.f};
 	std::atomic<int> m_fadeInTicks{0};
 	std::atomic<int> m_fadeOutTicks{0};
+	std::atomic<float> m_fadeInCurve{0.f};
+	std::atomic<float> m_fadeOutCurve{0.f};
 	PlayState m_playState;
 	bool m_keepsSamplePosition = false;
 	void setClipInstrument(std::shared_ptr<Instrument> instrument);

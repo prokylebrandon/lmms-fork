@@ -77,6 +77,7 @@ public:
 private:
 	//! Applies moves and resizes of the clip to the playback in progress
 	void followClip(f_cnt_t framesPerPeriod);
+	void applyClipFades(SampleFrame* buffer, f_cnt_t frames) const;
 
 	Sample::PlaybackState m_state;
 	SampleClip* m_clip = nullptr;
@@ -84,6 +85,8 @@ private:
 	int m_clipStart = 0;
 	int m_clipLength = 0;
 	int m_clipOffsetFrames = 0;
+	//! The sample frame playback started from
+	int m_sourceStart = 0;
 	bool m_started = false;
 	bool m_followingClip = false;
 	bool m_leftClip = false;

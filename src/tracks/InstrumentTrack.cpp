@@ -849,6 +849,8 @@ bool InstrumentTrack::play( const TimePos & _start, const f_cnt_t _frames,
 			playback.fadeIn = c->fadeInTicks();
 			playback.fadeOut = c->fadeOutTicks();
 			playback.gain = c->clipGain();
+			playback.fadeInCurve = c->fadeInCurve();
+			playback.fadeOutCurve = c->fadeOutCurve();
 			// A note cut by the clip's start either carries on there or starts over there
 			const int soundStart = c->keepsSamplePosition()
 				? static_cast<int>(currentNote->pos())
@@ -941,7 +943,8 @@ void InstrumentTrack::followClips(const TimePos& start, const f_cnt_t offset, in
 
 		const bool muted = clipsCanMute && clip->isMuted();
 		handle->updateClipLevels(muted ? 0.f : clip->clipGain(), clip->fadeInTicks(), clip->fadeOutTicks(),
-			static_cast<int>(clip->length()), clip->sharedClipInstrument());
+			static_cast<int>(clip->length()), clip->sharedClipInstrument(),
+			clip->fadeInCurve(), clip->fadeOutCurve());
 
 		const auto& notes = clip->notes();
 		const auto note = std::find(notes.begin(), notes.end(), playback.note);

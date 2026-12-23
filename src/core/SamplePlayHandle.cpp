@@ -27,6 +27,7 @@
 #include "AudioBusHandle.h"
 #include "Engine.h"
 #include "PatternTrack.h"
+#include "FadeCurve.h"
 #include "SampleClip.h"
 #include "Song.h"
 #include "SampleTrack.h"
@@ -64,6 +65,7 @@ SamplePlayHandle::SamplePlayHandle( SampleClip* clip ) :
 	m_clipStart = clip->startPosition();
 	m_clipLength = clip->length();
 	m_clipOffsetFrames = clip->startFrameOffset();
+	m_sourceStart = m_sample->startFrame();
 	setAudioBusHandle(((SampleTrack *)clip->getTrack())->audioBusHandle());
 }
 
@@ -139,6 +141,8 @@ void SamplePlayHandle::play( SampleFrame* buffer )
 		m_fadeInPending = false;
 	}
 
+	if (m_clip) { applyClipFades(workingBuffer, frames); }
+
 	m_frame += frames;
 }
 
@@ -190,10 +194,40 @@ void SamplePlayHandle::followClip(f_cnt_t framesPerPeriod)
 		m_sample->setStartFrame(startFrame);
 		m_sample->setEndFrame(endFrame);
 		m_state.seek(startFrame);
+		m_sourceStart = startFrame;
 		m_frame = 0;
 		m_fadeInPending = true;
 	}
 	else { m_sample->setEndFrame(std::max(endFrame, m_sample->startFrame())); }
+}
+
+
+
+
+void SamplePlayHandle::applyClipFades(SampleFrame* buffer, f_cnt_t frames) const
+{
+	const auto fades = m_clip->playbackFades();
+	if (fades.in <= 0 && fades.out <= 0) { return; }
+
+	const double framesPerTick = Engine::framesPerTick();
+	const double outputPerSource
+		= static_cast<double>(Engine::audioEngine()->outputSampleRate()) / m_sample->sampleRate();
+	// Position of the first frame and length of the clip, in output frames from its left edge
+	const double first = static_cast<int>(m_clip->startTimeOffset()) * framesPerTick
+		+ m_sourceStart * outputPerSource + static_cast<double>(m_frame);
+	const double length = static_cast<int>(m_clip->length()) * framesPerTick;
+	const double fadeIn = fades.in * framesPerTick;
+	const double fadeOut = fades.out * framesPerTick;
+
+	for (f_cnt_t frame = 0; frame < frames; ++frame)
+	{
+		const double position = first + static_cast<double>(frame);
+		double gain = 1.0;
+		if (position < fadeIn) { gain *= fadeShape(position / fadeIn, fades.inCurve); }
+		if (position > length - fadeOut) { gain *= fadeShape((length - position) / fadeOut, fades.outCurve); }
+		buffer[frame][0] *= static_cast<float>(gain);
+		buffer[frame][1] *= static_cast<float>(gain);
+	}
 }
 
 

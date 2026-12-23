@@ -299,6 +299,30 @@ void MidiClipView::constructContextMenu( QMenu * _cm )
 		_cm->addAction( embed::getIconPixmap( "step_btn_duplicate" ),
 			tr( "Clone Steps" ), m_clip, SLOT(cloneSteps()));
 	}
+	// Fades exist on clips that play the instrument's sample
+	if (waveform() && !fixedClips())
+	{
+		_cm->addSeparator();
+		addFadeCurveMenu(_cm, tr("Fade in curve"), m_clip->fadeInCurve(), [this](float curve) {
+			m_clip->addJournalCheckPoint();
+			m_clip->setFadeCurves(curve, m_clip->fadeOutCurve());
+			Engine::getSong()->setModified();
+			update();
+		});
+		addFadeCurveMenu(_cm, tr("Fade out curve"), m_clip->fadeOutCurve(), [this](float curve) {
+			m_clip->addJournalCheckPoint();
+			m_clip->setFadeCurves(m_clip->fadeInCurve(), curve);
+			Engine::getSong()->setModified();
+			update();
+		});
+		_cm->addAction(tr("Reset clip fades"), this, [this] {
+			m_clip->addJournalCheckPoint();
+			m_clip->setFadeTicks(0, 0);
+			m_clip->setFadeCurves(0.f, 0.f);
+			Engine::getSong()->setModified();
+			update();
+		});
+	}
 }
 
 
@@ -571,8 +595,16 @@ void MidiClipView::mouseDoubleClickEvent(QMouseEvent *_me)
 		const auto span = handle == Handle::Volume ? std::nullopt : sampleSpan(handle);
 		if (handle == Handle::Volume) { m_clip->setClipGain(1.f); }
 		else if (span) { setSampleFade(handle, *span, handle == Handle::FadeIn ? span->start : span->start + span->length); }
-		else if (handle == Handle::FadeIn) { m_clip->setFadeTicks(0, m_clip->fadeOutTicks()); }
-		else { m_clip->setFadeTicks(m_clip->fadeInTicks(), 0); }
+		else if (handle == Handle::FadeIn)
+		{
+			m_clip->setFadeTicks(0, m_clip->fadeOutTicks());
+			m_clip->setFadeCurves(0.f, m_clip->fadeOutCurve());
+		}
+		else
+		{
+			m_clip->setFadeTicks(m_clip->fadeInTicks(), 0);
+			m_clip->setFadeCurves(m_clip->fadeInCurve(), 0.f);
+		}
 		Engine::getSong()->setModified();
 		return;
 	}
@@ -590,6 +622,21 @@ void MidiClipView::mouseDoubleClickEvent(QMouseEvent *_me)
 void MidiClipView::wheelEvent(QWheelEvent * we)
 {
 	const auto pos = we->position().toPoint();
+	// Over a fade handle the wheel adjusts that fade's curve
+	const auto fadeHandle = handleAt(pos);
+	if (const int delta = we->angleDelta().y();
+		delta != 0 && (fadeHandle == Handle::FadeIn || fadeHandle == Handle::FadeOut))
+	{
+		const bool fadingIn = fadeHandle == Handle::FadeIn;
+		const float curve = wheeledFadeCurve(fadingIn ? m_clip->fadeInCurve() : m_clip->fadeOutCurve(), delta);
+		m_clip->addJournalCheckPoint();
+		m_clip->setFadeCurves(fadingIn ? curve : m_clip->fadeInCurve(), fadingIn ? m_clip->fadeOutCurve() : curve);
+		Engine::getSong()->setModified();
+		update();
+		QToolTip::showText(mapToGlobal(pos), tr("Curve: %1").arg(static_cast<double>(curve)), this);
+		we->accept();
+		return;
+	}
 	if(m_clip->m_clipType == MidiClip::Type::BeatClip &&
 				(fixedClips() || pixelsPerBar() >= 96) &&
 				pos.y() > height() - m_stepBtnOff.height())
@@ -1304,11 +1351,11 @@ void MidiClipView::paintClipLevels(QPainter& p)
 	p.setPen(QColor(255, 255, 255));
 	if (m_clip->fadeInTicks() > 0)
 	{
-		p.drawLine(QPointF(BORDER_WIDTH, height() - 1), QPointF(BORDER_WIDTH + m_clip->fadeInTicks() * pxPerTick, 1));
+		paintFadeCurve(p, BORDER_WIDTH, BORDER_WIDTH + m_clip->fadeInTicks() * pxPerTick, m_clip->fadeInCurve(), true);
 	}
 	if (m_clip->fadeOutTicks() > 0)
 	{
-		p.drawLine(QPointF(width() - m_clip->fadeOutTicks() * pxPerTick, 1), QPointF(width(), height() - 1));
+		paintFadeCurve(p, width() - m_clip->fadeOutTicks() * pxPerTick, width(), m_clip->fadeOutCurve(), false);
 	}
 	if (width() >= 40)
 	{

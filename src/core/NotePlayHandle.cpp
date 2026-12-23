@@ -27,6 +27,7 @@
 
 #include "AudioEngine.h"
 #include "DetuningHelper.h"
+#include "FadeCurve.h"
 #include "InstrumentSoundShaping.h"
 #include "InstrumentTrack.h"
 #include "Instrument.h"
@@ -187,11 +188,12 @@ void NotePlayHandle::applyClipLevels(SampleFrame* buffer, f_cnt_t frames)
 	// The master note of a chord has no audio of its own, but its position still advances
 	if (buffer && (clip.ramp || !unity))
 	{
-		const auto levelAt = [](double tick, float gain, double fadeIn, double fadeOut, double length)
+		const auto levelAt = [](double tick, float gain, double fadeIn, double fadeOut, double length,
+			float inCurve, float outCurve)
 		{
 			double level = gain;
-			if (fadeIn > 0.0 && tick < fadeIn) { level *= std::max(0.0, tick) / fadeIn; }
-			if (fadeOut > 0.0 && tick > length - fadeOut) { level *= std::max(0.0, length - tick) / fadeOut; }
+			if (fadeIn > 0.0 && tick < fadeIn) { level *= fadeShape(tick / fadeIn, inCurve); }
+			if (fadeOut > 0.0 && tick > length - fadeOut) { level *= fadeShape((length - tick) / fadeOut, outCurve); }
 			return level;
 		};
 
@@ -199,11 +201,13 @@ void NotePlayHandle::applyClipLevels(SampleFrame* buffer, f_cnt_t frames)
 		for (f_cnt_t frame = 0; frame < frames; ++frame)
 		{
 			const double tick = clip.tick + frame * ticksPerFrame;
-			double level = levelAt(tick, clip.gain, clip.fadeIn, clip.fadeOut, clip.length);
+			double level = levelAt(tick, clip.gain, clip.fadeIn, clip.fadeOut, clip.length,
+				clip.fadeInCurve, clip.fadeOutCurve);
 			if (clip.ramp)
 			{
 				const double previous = levelAt(tick, clip.previousGain, clip.previousFadeIn,
-					clip.previousFadeOut, clip.previousLength);
+					clip.previousFadeOut, clip.previousLength,
+					clip.previousFadeInCurve, clip.previousFadeOutCurve);
 				level = previous + (level - previous) * (frame + 1) / frames;
 			}
 			buffer[first + frame][0] *= static_cast<float>(level);
@@ -219,10 +223,11 @@ void NotePlayHandle::applyClipLevels(SampleFrame* buffer, f_cnt_t frames)
 
 
 void NotePlayHandle::updateClipLevels(float gain, double fadeIn, double fadeOut, double length,
-	const std::shared_ptr<Instrument>& instrument)
+	const std::shared_ptr<Instrument>& instrument, float fadeInCurve, float fadeOutCurve)
 {
 	auto& clip = m_clipPlayback;
-	if (clip.gain != gain || clip.fadeIn != fadeIn || clip.fadeOut != fadeOut || clip.length != length)
+	if (clip.gain != gain || clip.fadeIn != fadeIn || clip.fadeOut != fadeOut || clip.length != length
+		|| clip.fadeInCurve != fadeInCurve || clip.fadeOutCurve != fadeOutCurve)
 	{
 		if (!clip.ramp)
 		{
@@ -230,18 +235,22 @@ void NotePlayHandle::updateClipLevels(float gain, double fadeIn, double fadeOut,
 			clip.previousFadeIn = clip.fadeIn;
 			clip.previousFadeOut = clip.fadeOut;
 			clip.previousLength = clip.length;
+			clip.previousFadeInCurve = clip.fadeInCurve;
+			clip.previousFadeOutCurve = clip.fadeOutCurve;
 			clip.ramp = true;
 		}
 		clip.gain = gain;
 		clip.fadeIn = fadeIn;
 		clip.fadeOut = fadeOut;
 		clip.length = length;
+		clip.fadeInCurve = fadeInCurve;
+		clip.fadeOutCurve = fadeOutCurve;
 	}
 	clip.instrument = instrument;
 
 	for (auto subNote : m_subNotes)
 	{
-		subNote->updateClipLevels(gain, fadeIn, fadeOut, length, instrument);
+		subNote->updateClipLevels(gain, fadeIn, fadeOut, length, instrument, fadeInCurve, fadeOutCurve);
 	}
 }
 

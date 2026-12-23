@@ -38,6 +38,7 @@
 #include "OutputSettings.h"
 #include "RenderManager.h"
 #include "SampleClip.h"
+#include "SampleTrack.h"
 #include "Song.h"
 
 #include <QCheckBox>
@@ -302,6 +303,22 @@ void TrackOperationsWidget::updateMenu()
 			instrumentTrack->addJournalCheckPoint();
 			instrumentTrack->setShowClipWaveform(on);
 			Engine::getSong()->setModified();
+		});
+	}
+
+	if (auto sampleTrack = dynamic_cast<SampleTrack*>(m_trackView->getTrack());
+		sampleTrack && !m_trackView->trackContainerView()->fixedClips())
+	{
+		toMenu->addSeparator();
+		auto crossfadeAction = toMenu->addAction(tr("Crossfade overlapping clips automatically"));
+		crossfadeAction->setCheckable(true);
+		crossfadeAction->setChecked(sampleTrack->autoCrossfade());
+		connect(crossfadeAction, &QAction::toggled, this, [this, sampleTrack](bool on)
+		{
+			sampleTrack->addJournalCheckPoint();
+			sampleTrack->setAutoCrossfade(on);
+			Engine::getSong()->setModified();
+			m_trackView->update();
 		});
 	}
 

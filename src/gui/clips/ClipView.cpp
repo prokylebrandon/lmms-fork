@@ -30,6 +30,7 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 
 #include "AutomationClip.h"
 #include "Clipboard.h"
@@ -38,6 +39,7 @@
 #include "DeprecationHelper.h"
 #include "Engine.h"
 #include "embed.h"
+#include "FadeCurve.h"
 #include "GuiApplication.h"
 #include "KeyboardShortcuts.h"
 #include "lmms_math.h"
@@ -1239,6 +1241,59 @@ auto ClipView::hasCustomColor() const -> bool
 {
 	return m_clip->color().has_value() || m_clip->getTrack()->color().has_value();
 }
+
+void ClipView::paintFadeCurve(QPainter& painter, double left, double right, float curve, bool fadingIn) const
+{
+	constexpr int Steps = 24;
+	const double top = 1;
+	const double bottom = height() - 1;
+
+	auto path = QPainterPath{};
+	for (int step = 0; step <= Steps; ++step)
+	{
+		const double part = static_cast<double>(step) / Steps;
+		const double level = fadeShape(fadingIn ? part : 1.0 - part, curve);
+		const auto point = QPointF(left + (right - left) * part, bottom - (bottom - top) * level);
+		if (step == 0) { path.moveTo(point); }
+		else { path.lineTo(point); }
+	}
+	painter.strokePath(path, QPen(QColor(255, 255, 255), 1));
+}
+
+
+
+
+void ClipView::addFadeCurveMenu(QMenu* menu, const QString& title, float current, std::function<void(float)> apply)
+{
+	struct Preset
+	{
+		QString name;
+		float curve;
+	};
+	const Preset presets[] = {{tr("Linear"), 0.f}, {tr("Equal power"), EqualPowerFadeCurve},
+		{tr("Fast start"), -1.f}, {tr("Slow start"), 0.5f}, {tr("Very slow start"), 1.f}};
+
+	auto submenu = menu->addMenu(title);
+	for (const auto& preset : presets)
+	{
+		auto action = submenu->addAction(preset.name);
+		action->setCheckable(true);
+		action->setChecked(current == preset.curve);
+		connect(action, &QAction::triggered, this, [apply, curve = preset.curve] { apply(curve); });
+	}
+}
+
+
+
+
+float ClipView::wheeledFadeCurve(float curve, int wheelDelta)
+{
+	const float step = wheelDelta > 0 ? 0.1f : -0.1f;
+	return std::clamp(std::round((curve + step) * 10.f) / 10.f, -1.f, 1.f);
+}
+
+
+
 
 bool ClipView::splitClip(const TimePos pos)
 {

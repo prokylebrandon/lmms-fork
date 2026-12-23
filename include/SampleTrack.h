@@ -41,7 +41,7 @@ class SampleTrackWindow;
 } // namespace gui
 
 
-class SampleTrack : public Track
+class LMMS_EXPORT SampleTrack : public Track
 {
 	Q_OBJECT
 public:
@@ -66,6 +66,10 @@ public:
 	{
 		return &m_audioBusHandle;
 	}
+
+	//! Whether clips on this track crossfade where they overlap. Off by default.
+	bool autoCrossfade() const { return m_autoCrossfade; }
+	void setAutoCrossfade(bool on);
 
 	QString nodeName() const override
 	{
@@ -97,6 +101,7 @@ private:
 	IntModel m_mixerChannelModel;
 	AudioBusHandle m_audioBusHandle;
 	bool m_isPlaying;
+	std::atomic<bool> m_autoCrossfade{false};
 
 
 

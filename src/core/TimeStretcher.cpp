@@ -16,7 +16,7 @@
 #if RUBBERBAND_API_MAJOR_VERSION > 2 || RUBBERBAND_API_MINOR_VERSION >= 7
 #define LMMS_RUBBERBAND_HAS_R3
 #endif
-#endif
+#endif // LMMS_HAVE_RUBBERBAND
 
 namespace lmms::TimeStretcher {
 
