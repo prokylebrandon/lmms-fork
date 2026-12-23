@@ -31,6 +31,7 @@
 #include "ClipView.h"
 #include "embed.h"
 #include "Instrument.h"
+#include "Note.h"
 
 namespace lmms
 {
@@ -97,6 +98,7 @@ protected:
 	void wheelEvent( QWheelEvent * _we ) override;
 	void mouseMoveEvent(QMouseEvent* me) override;
 	void mouseReleaseEvent(QMouseEvent* me) override;
+	void contextMenuEvent(QContextMenuEvent* cme) override;
 
 
 private:
@@ -134,6 +136,30 @@ private:
 	Handle m_handle = Handle::None;
 	int m_handleStartY = 0;
 	float m_handleStartGain = 1.f;
+
+	//! Editing notes directly on a tall enough clip
+	struct NoteArea
+	{
+		int minKey;
+		int maxKey;
+		double top;
+		double rowHeight;
+	};
+	NoteArea noteArea() const;
+	bool canEditNotes();
+	QRectF noteRect(const Note& note, const NoteArea& area) const;
+	Note* noteAt(const QPoint& pos);
+	void dragNote(const QPoint& pos, Qt::KeyboardModifiers modifiers);
+	void addNoteAt(const QPoint& pos);
+	Note* m_dragNote = nullptr;
+	bool m_resizingNote = false;
+	bool m_noteChanged = false;
+	QPoint m_noteDragFrom;
+	int m_noteStartPos = 0;
+	int m_noteStartKey = 0;
+	int m_noteStartLength = 0;
+	int m_newNoteLength = DefaultTicksPerBar / 4;
+	NoteArea m_dragArea = {0, 0, 0.0, 1.0};
 
 	bool isResizableBeforeStart() override { return false; }
 	bool cutsLikeAudio() override { return waveform().has_value(); }

@@ -36,6 +36,7 @@
 #include <QInputDialog>
 #include <QMenu>
 #include <QPainter>
+#include <QContextMenuEvent>
 #include <QToolTip>
 #include <set>
 
@@ -480,6 +481,19 @@ void MidiClipView::mousePressEvent( QMouseEvent * _me )
 			m_handleStartGain = m_clip->clipGain();
 			return;
 		}
+		if (Note* note = canEditNotes() ? noteAt(pos) : nullptr)
+		{
+			m_dragArea = noteArea();
+			const auto rect = noteRect(*note, m_dragArea);
+			m_dragNote = note;
+			m_resizingNote = rect.width() > 8 && pos.x() >= rect.right() - 4;
+			m_noteChanged = false;
+			m_noteDragFrom = pos;
+			m_noteStartPos = note->pos();
+			m_noteStartKey = note->key();
+			m_noteStartLength = note->length();
+			return;
+		}
 	}
 
 	bool displayPattern = fixedClips() || (pixelsPerBar() >= 96 && m_legacySEPattern);
@@ -543,6 +557,13 @@ void MidiClipView::mouseDoubleClickEvent(QMouseEvent *_me)
 		_me->ignore();
 		return;
 	}
+	if ((_me->modifiers() & Qt::ShiftModifier) && canEditNotes())
+	{
+		if (!noteAt(position(_me))) { addNoteAt(position(_me)); }
+		return;
+	}
+	// a quick second click on a note must not open the piano roll
+	if (canEditNotes() && noteAt(position(_me))) { return; }
 	if (const auto handle = handleAt(position(_me)); handle != Handle::None)
 	{
 		m_clip->addJournalCheckPoint();
@@ -830,6 +851,12 @@ void MidiClipView::paintEvent( QPaintEvent * )
 				// Put more range at the top to bias drawing towards the bottom
 				++maxKey;
 			}
+		}
+
+		if (m_dragNote)
+		{
+			minKey = m_dragArea.minKey;
+			maxKey = m_dragArea.maxKey;
 		}
 
 		int const adjustedNoteRange = computeNoteRange(minKey, maxKey);
@@ -1194,6 +1221,11 @@ void MidiClipView::paintClipLevels(QPainter& p)
 void MidiClipView::mouseMoveEvent(QMouseEvent* me)
 {
 	const auto pos = position(me);
+	if (m_dragNote)
+	{
+		dragNote(pos, me->modifiers());
+		return;
+	}
 	if (m_handle != Handle::None)
 	{
 		dragHandle(pos);
@@ -1205,6 +1237,11 @@ void MidiClipView::mouseMoveEvent(QMouseEvent* me)
 	{
 		const auto handle = handleAt(pos);
 		if (handle != Handle::None) { setCursor(handle == Handle::Volume ? Qt::SizeVerCursor : Qt::SizeHorCursor); }
+		else if (const Note* note = canEditNotes() ? noteAt(pos) : nullptr)
+		{
+			const auto rect = noteRect(*note, noteArea());
+			setCursor(rect.width() > 8 && pos.x() >= rect.right() - 4 ? Qt::SizeHorCursor : Qt::CrossCursor);
+		}
 	}
 }
 
@@ -1213,6 +1250,17 @@ void MidiClipView::mouseMoveEvent(QMouseEvent* me)
 
 void MidiClipView::mouseReleaseEvent(QMouseEvent* me)
 {
+	if (m_dragNote)
+	{
+		m_dragNote = nullptr;
+		if (m_noteChanged)
+		{
+			m_clip->updateLength();
+			Engine::getSong()->setModified();
+		}
+		update();
+		return;
+	}
 	if (m_handle != Handle::None)
 	{
 		m_handle = Handle::None;
@@ -1243,6 +1291,167 @@ void MidiClipView::clipWasSplit(Clip* rightPart)
 	// the fade in stays with the left part, the fade out with the right
 	right->setFadeTicks(0, std::min(right->fadeOutTicks(), static_cast<int>(right->length())));
 	m_clip->setFadeTicks(std::min(m_clip->fadeInTicks(), static_cast<int>(m_clip->length())), 0);
+}
+
+
+
+
+// The same layout paintEvent() draws the notes with
+MidiClipView::NoteArea MidiClipView::noteArea() const
+{
+	int maxKey = std::numeric_limits<int>::min();
+	int minKey = std::numeric_limits<int>::max();
+	for (const Note* note : m_clip->m_notes)
+	{
+		maxKey = std::max(maxKey, note->key());
+		minKey = std::min(minKey, note->key());
+	}
+	if (m_clip->m_notes.empty()) { minKey = maxKey = DefaultKey; }
+
+	constexpr int minimalRange = 12;
+	const int range = maxKey - minKey + 1;
+	if (range < minimalRange)
+	{
+		const int missing = minimalRange - range;
+		minKey = std::max(0, minKey - missing / 2);
+		maxKey += missing / 2 + missing % 2;
+	}
+
+	int textBoxHeight = 0;
+	if (!m_clip->name().isEmpty())
+	{
+		QFont labelFont = font();
+		labelFont.setHintingPreference(QFont::PreferFullHinting);
+		textBoxHeight = QFontMetrics(labelFont).height() + 2 * (BORDER_WIDTH + 1);
+	}
+
+	double top = textBoxHeight;
+	const int fullyAtTop = MINIMAL_TRACK_HEIGHT;
+	const int fullyBelow = 4 * fullyAtTop;
+	if (height() <= fullyBelow)
+	{
+		top = height() <= fullyAtTop
+			? 0.0
+			: textBoxHeight * static_cast<double>(height() - fullyAtTop) / (fullyBelow - fullyAtTop);
+	}
+
+	constexpr int border = 4;
+	return {minKey, maxKey, top + border, (height() - top - 2 * border) / (maxKey - minKey + 1)};
+}
+
+
+
+
+bool MidiClipView::canEditNotes()
+{
+	// On a short track the notes are too small to grab, so clicks keep moving the clip
+	return !fixedClips() && !m_trackView->trackContainerView()->knifeMode() && !waveform()
+		&& (m_clip->m_clipType == MidiClip::Type::MelodyClip || m_clip->m_notes.empty())
+		&& noteArea().rowHeight >= 3.0;
+}
+
+
+
+
+QRectF MidiClipView::noteRect(const Note& note, const NoteArea& area) const
+{
+	const double pxPerTick = width() / static_cast<double>(std::max(1, static_cast<int>(m_clip->length())));
+	const int offset = m_clip->startTimeOffset();
+	return QRectF((static_cast<int>(note.pos()) + offset) * pxPerTick,
+		area.top + (area.maxKey - note.key()) * area.rowHeight,
+		std::max(3.0, static_cast<int>(note.length()) * pxPerTick),
+		area.rowHeight);
+}
+
+
+
+
+Note* MidiClipView::noteAt(const QPoint& pos)
+{
+	const auto area = noteArea();
+	for (auto it = m_clip->m_notes.rbegin(); it != m_clip->m_notes.rend(); ++it)
+	{
+		if (noteRect(**it, area).contains(QPointF(pos))) { return *it; }
+	}
+	return nullptr;
+}
+
+
+
+
+void MidiClipView::dragNote(const QPoint& pos, Qt::KeyboardModifiers modifiers)
+{
+	// the note may have been removed meanwhile, for example by undo
+	if (std::find(m_clip->m_notes.begin(), m_clip->m_notes.end(), m_dragNote) == m_clip->m_notes.end())
+	{
+		m_dragNote = nullptr;
+		return;
+	}
+	if (!m_noteChanged)
+	{
+		if ((pos - m_noteDragFrom).manhattanLength() < 3) { return; }
+		m_clip->addJournalCheckPoint();
+		m_noteChanged = true;
+	}
+
+	const double ticksPerPx = std::max(1, static_cast<int>(m_clip->length())) / static_cast<double>(std::max(1, width()));
+	const int snap = modifiers & (Qt::ControlModifier | Qt::AltModifier)
+		? 1
+		: std::max(1, getGUI()->pianoRoll()->quantization());
+	const int ticks = static_cast<int>(std::lround((pos.x() - m_noteDragFrom.x()) * ticksPerPx / snap)) * snap;
+
+	m_clip->instrumentTrack()->lock();
+	if (m_resizingNote)
+	{
+		m_newNoteLength = std::max(snap, m_noteStartLength + ticks);
+		m_dragNote->setLength(TimePos(m_newNoteLength));
+	}
+	else
+	{
+		const int keys = static_cast<int>(std::lround((m_noteDragFrom.y() - pos.y()) / m_dragArea.rowHeight));
+		m_dragNote->setPos(TimePos(std::max(0, m_noteStartPos + ticks)));
+		m_dragNote->setKey(std::clamp(m_noteStartKey + keys, 0, NumKeys - 1));
+		m_clip->rearrangeAllNotes();
+	}
+	m_clip->instrumentTrack()->unlock();
+	emit m_clip->dataChanged();
+}
+
+
+
+
+void MidiClipView::addNoteAt(const QPoint& pos)
+{
+	const auto area = noteArea();
+	const double ticksPerPx = std::max(1, static_cast<int>(m_clip->length())) / static_cast<double>(std::max(1, width()));
+	const int snap = std::max(1, getGUI()->pianoRoll()->quantization());
+	const int offset = m_clip->startTimeOffset();
+	const int tick = std::max(0, static_cast<int>(pos.x() * ticksPerPx) - offset) / snap * snap;
+	const int row = static_cast<int>(std::floor((pos.y() - area.top) / area.rowHeight));
+	const int key = std::clamp(area.maxKey - row, 0, NumKeys - 1);
+
+	m_clip->addJournalCheckPoint();
+	m_clip->addNote(Note(TimePos(m_newNoteLength), TimePos(tick), key), false);
+	Engine::getSong()->setModified();
+}
+
+
+
+
+// Right-click on a note removes it; anywhere else it opens the clip menu
+void MidiClipView::contextMenuEvent(QContextMenuEvent* cme)
+{
+	if (!cme->modifiers() && canEditNotes())
+	{
+		if (Note* note = noteAt(cme->pos()))
+		{
+			m_clip->addJournalCheckPoint();
+			m_clip->removeNote(note);
+			Engine::getSong()->setModified();
+			return;
+		}
+	}
+	ClipView::contextMenuEvent(cme);
 }
 
 
