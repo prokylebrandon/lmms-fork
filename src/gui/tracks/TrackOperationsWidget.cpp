@@ -56,6 +56,8 @@
 #include "embed.h"
 #include "Engine.h"
 #include "InstrumentTrackView.h"
+#include "Instrument.h"
+#include "InstrumentTrack.h"
 #include "lmms_math.h"
 #include "KeyboardShortcuts.h"
 #include "Song.h"
@@ -285,6 +287,22 @@ void TrackOperationsWidget::updateMenu()
 	{
 		toMenu->addAction( tr( "Turn all recording on" ), this, SLOT(recordingOn()));
 		toMenu->addAction( tr( "Turn all recording off" ), this, SLOT(recordingOff()));
+	}
+
+	if (auto instrumentTrack = dynamic_cast<InstrumentTrack*>(m_trackView->getTrack());
+		instrumentTrack && !m_trackView->trackContainerView()->fixedClips()
+		&& instrumentTrack->instrument() && instrumentTrack->instrument()->clipWaveform())
+	{
+		toMenu->addSeparator();
+		auto waveformAction = toMenu->addAction(tr("Show audio waveform on clips"));
+		waveformAction->setCheckable(true);
+		waveformAction->setChecked(instrumentTrack->showsClipWaveform());
+		connect(waveformAction, &QAction::toggled, this, [instrumentTrack](bool on)
+		{
+			instrumentTrack->addJournalCheckPoint();
+			instrumentTrack->setShowClipWaveform(on);
+			Engine::getSong()->setModified();
+		});
 	}
 
 	if (const auto type = m_trackView->getTrack()->type(); type == Track::Type::Instrument || type == Track::Type::Sample)

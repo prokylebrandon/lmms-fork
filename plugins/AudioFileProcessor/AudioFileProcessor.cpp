@@ -96,6 +96,10 @@ AudioFileProcessor::AudioFileProcessor( InstrumentTrack * _instrument_track ) :
 	connect( &m_stutterModel, SIGNAL( dataChanged() ),
 				this, SLOT( stutterModelChanged() ), Qt::DirectConnection );
 
+	// Song Editor clips draw this instrument's sample, so tell them when it changes
+	connect(this, &AudioFileProcessor::sampleUpdated, this, &Model::dataChanged);
+	connect(this, &AudioFileProcessor::toolsChanged, this, &Model::dataChanged);
+
 //interpolation modes
 	m_interpolationModel.addItem( tr( "None" ) );
 	m_interpolationModel.addItem( tr( "Linear" ) );
@@ -311,6 +315,28 @@ auto AudioFileProcessor::beatLen(NotePlayHandle* note) const -> f_cnt_t
 	const auto duration = m_sample.endFrame() - startFrame;
 
 	return static_cast<f_cnt_t>(std::floor(duration * freqFactor * sampleRateRatio));
+}
+
+
+
+
+auto AudioFileProcessor::clipWaveform() const -> std::optional<ClipWaveform>
+{
+	const auto size = static_cast<double>(m_sample.sampleSize());
+	if (!m_sampleThumbnailCache || size < 2 || m_sample.sampleRate() <= 0) { return std::nullopt; }
+
+	auto info = ClipWaveform{};
+	info.thumbnail = m_sampleThumbnailCache;
+	info.start = std::clamp(m_sample.startFrame() / size, 0.0, 1.0);
+	info.end = std::clamp(m_sample.endFrame() / size, info.start, 1.0);
+	info.loopStart = std::clamp(m_sample.loopStartFrame() / size, info.start, info.end);
+	info.seconds = (info.end - info.start) * size / m_sample.sampleRate();
+	info.loopMode = m_loopModel.value();
+	info.reversed = m_sample.reversed();
+	info.amplification = m_sample.amplification();
+	info.fadeIn = fadeIn();
+	info.fadeOut = fadeOut();
+	return info;
 }
 
 

@@ -25,6 +25,11 @@
 
 #include "MidiClipView.h"
 
+#include "AudioEngine.h"
+#include "InstrumentTrack.h"
+#include "SampleThumbnailRenderer.h"
+#include "Song.h"
+
 
 #include <algorithm>
 #include <QApplication>
@@ -63,6 +68,12 @@ MidiClipView::MidiClipView( MidiClip* clip, TrackView* parent ) :
 {
 	connect( getGUI()->pianoRoll(), SIGNAL(currentMidiClipChanged()),
 			this, SLOT(update()));
+	connect(clip->instrumentTrack(), &InstrumentTrack::clipWaveformChanged, this, &MidiClipView::update);
+	connect(clip->instrumentTrack(), &InstrumentTrack::instrumentChanged, this, &MidiClipView::update);
+	connect(Engine::getSong(), &Song::tempoChanged, this, [this]
+	{
+		if (m_clip->instrumentTrack()->showsClipWaveform()) { update(); }
+	});
 	update();
 
 	setStyle( QApplication::style() );
@@ -719,6 +730,12 @@ void MidiClipView::paintEvent( QPaintEvent * )
 			p.drawRect(0, 0, width(), height());
 		}
 	}
+	// A clip that shows its instrument's audio instead of notes
+	else if (const auto wave = waveform())
+	{
+		paintWaveform(p, *wave, muted ? getMutedNoteFillColor().lighter(200)
+			: (c.lightness() > 175 ? getNoteFillColor().darker(400) : getNoteFillColor()));
+	}
 	// Melody clip and Beat clip (on Song Editor) paint event
 	else if
 	(
@@ -891,6 +908,124 @@ void MidiClipView::paintEvent( QPaintEvent * )
 
 	painter.drawPixmap( 0, 0, m_paintPixmap );
 }
+
+
+auto MidiClipView::waveform() -> std::optional<ClipWaveform>
+{
+	const auto track = m_clip->instrumentTrack();
+	// Pattern Editor rows keep their step buttons
+	if (!track->showsClipWaveform() || !track->instrument() || fixedClips()) { return std::nullopt; }
+
+	Instrument* source = track->instrument();
+	if (source != m_waveSource)
+	{
+		if (m_waveSource) { disconnect(m_waveSource.data(), nullptr, this, nullptr); }
+		m_waveSource = source;
+		connect(source, &Model::dataChanged, this, &MidiClipView::update);
+	}
+	return source->clipWaveform();
+}
+
+
+
+
+void MidiClipView::paintWaveform(QPainter& p, const ClipWaveform& wave, const QColor& color)
+{
+	const auto track = m_clip->instrumentTrack();
+	const double length = std::max(1, static_cast<int>(m_clip->length()));
+	const double pxPerTick = (width() - BORDER_WIDTH) / length;
+	const int offset = m_clip->startTimeOffset();
+	const double ticksPerSecond = Engine::audioEngine()->outputSampleRate() / Engine::framesPerTick();
+	const double top = BORDER_WIDTH + 1;
+	const double areaHeight = height() - 2 * top;
+
+	p.save();
+	p.setPen(color);
+
+	for (const Note* note : m_clip->m_notes)
+	{
+		const double pitch = DefaultBaseFreq / track->baseFreq()
+			* std::pow(2.0, (track->baseNote() - note->key()) / 12.0);
+		const double passTicks = wave.seconds * ticksPerSecond * pitch;
+		const bool isStep = note->type() == Note::Type::Step;
+
+		double start = static_cast<int>(note->pos());
+		double noteTicks = isStep ? passTicks : static_cast<double>(static_cast<int>(note->length()));
+		if (start + noteTicks <= -offset) { continue; }
+		// A clip that starts part-way through a note plays the sample from its start again
+		if (start < -offset)
+		{
+			noteTicks -= -offset - start;
+			start = -offset;
+		}
+		if (wave.loopMode == 0) { noteTicks = std::min(noteTicks, passTicks); }
+
+		const double left = BORDER_WIDTH + (start + offset) * pxPerTick;
+		const double right = std::min(left + noteTicks * pxPerTick, static_cast<double>(width()));
+		const double visibleLeft = std::max(left, 0.0);
+		const double passPx = passTicks * pxPerTick;
+		if (right <= visibleLeft || passPx <= 0.0) { continue; }
+
+		const double loopSpan = wave.end - wave.loopStart;
+		const double loopPx = wave.end > wave.start ? passPx * loopSpan / (wave.end - wave.start) : 0.0;
+
+		double x = left;
+		for (int pass = 0; x < right && pass < 2000; ++pass)
+		{
+			const bool first = pass == 0;
+			const double segmentPx = first ? passPx : loopPx;
+			if (!first && (wave.loopMode == 0 || segmentPx < 2.0))
+			{
+				// Too dense to draw pass by pass
+				if (wave.loopMode != 0)
+				{
+					p.fillRect(QRectF(x, top + areaHeight / 4, right - x, areaHeight / 2), color);
+				}
+				break;
+			}
+
+			// A ping-pong loop plays every other pass backwards
+			const bool backwards = wave.loopMode == 2 && pass % 2 == 1;
+			double from = first ? wave.start : wave.loopStart;
+			double to = wave.end;
+			if (backwards)
+			{
+				from = 1.0 - wave.end;
+				to = 1.0 - wave.loopStart;
+			}
+
+			const double segmentLeft = std::max(x, visibleLeft);
+			const double segmentRight = std::min(x + segmentPx, right);
+			if (segmentRight > segmentLeft)
+			{
+				const auto param = SampleThumbnailRenderer::VisualizeParameters{
+					.cache = wave.thumbnail.get(),
+					.rect = QRectF(segmentLeft, top, segmentRight - segmentLeft, areaHeight),
+					.sampleStart = std::clamp(from + (to - from) * (segmentLeft - x) / segmentPx, 0.0, 1.0),
+					.sampleEnd = std::clamp(from + (to - from) * (segmentRight - x) / segmentPx, 0.0, 1.0),
+					.amplification = wave.amplification,
+					.reversed = backwards != wave.reversed
+				};
+				SampleThumbnailRenderer::visualize(param, p);
+			}
+			x += segmentPx;
+		}
+
+		// The sample's own fades, set in the instrument window
+		if (wave.fadeIn > 0.f)
+		{
+			p.drawLine(QPointF(left, top + areaHeight), QPointF(left + passPx * wave.fadeIn, top));
+		}
+		if (wave.fadeOut > 0.f)
+		{
+			p.drawLine(QPointF(left + passPx * (1.0 - wave.fadeOut), top), QPointF(left + passPx, top + areaHeight));
+		}
+	}
+
+	p.restore();
+}
+
+
 
 
 bool MidiClipView::destructiveSplitClip(const TimePos pos)

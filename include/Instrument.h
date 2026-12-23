@@ -36,6 +36,7 @@
 #include "TimePos.h"
 
 #include <cmath>
+#include <memory>
 #include <optional>
 #include <string_view>
 
@@ -48,6 +49,22 @@ class MidiEvent;
 class NotePlayHandle;
 class Track;
 class SampleFrame;
+class SampleThumbnailCache;
+
+//! What an instrument that plays a single audio file needs to draw its sound on a Song Editor clip
+struct ClipWaveform
+{
+	std::shared_ptr<const SampleThumbnailCache> thumbnail;
+	double start = 0.0;     //!< Start point as a fraction of the whole sample
+	double end = 1.0;       //!< End point as a fraction of the whole sample
+	double loopStart = 0.0; //!< Loopback point as a fraction of the whole sample
+	double seconds = 0.0;   //!< Time from start to end point at the base note
+	int loopMode = 0;       //!< 0 off, 1 loop, 2 ping-pong
+	bool reversed = false;
+	float amplification = 1.f;
+	float fadeIn = 0.f;     //!< Fraction of the start-to-end region
+	float fadeOut = 0.f;
+};
 
 
 class LMMS_EXPORT Instrument : public Plugin
@@ -90,6 +107,12 @@ public:
 	// cast void-ptr so that the plugin-data is deleted properly
 	// (call of dtor if it's a class etc.)
 	virtual void deleteNotePluginData( NotePlayHandle * _note_to_play );
+
+	//! Instruments that play one audio file return it here, so clips can draw it
+	virtual auto clipWaveform() const -> std::optional<ClipWaveform>
+	{
+		return std::nullopt;
+	}
 
 	//! For applicable instruments: Provides host with current MIDI bank and program
 	virtual auto midiPatch() const -> std::optional<MidiPatch>

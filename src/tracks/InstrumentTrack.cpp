@@ -851,6 +851,7 @@ void InstrumentTrack::saveTrackSpecificSettings(QDomDocument& doc, QDomElement& 
 	m_lastKeyModel.saveSettings(doc, thisElement, "lastkey");
 	m_useMasterPitchModel.saveSettings( doc, thisElement, "usemasterpitch");
 	m_microtuner.saveSettings(doc, thisElement);
+	if (m_showClipWaveform) { thisElement.setAttribute("clipwaveform", 1); }
 
 	// Save MIDI CC stuff
 	m_midiCCEnable->saveSettings(doc, thisElement, "enablecc");
@@ -928,6 +929,7 @@ void InstrumentTrack::loadTrackSpecificSettings( const QDomElement & thisElement
 	m_lastKeyModel.loadSettings(thisElement, "lastkey");
 	m_useMasterPitchModel.loadSettings( thisElement, "usemasterpitch");
 	m_microtuner.loadSettings(thisElement);
+	if (!m_previewMode) { setShowClipWaveform(thisElement.attribute("clipwaveform").toInt() != 0); }
 
 	// clear effect-chain just in case we load an old preset without FX-data
 	m_audioBusHandle.effects()->clear();
@@ -1037,12 +1039,14 @@ void InstrumentTrack::replaceInstrument(DataFile dataFile)
 	bool oldMute = isMuted();
 	bool oldSolo = isSolo();
 	bool oldMutedBeforeSolo = isMutedBeforeSolo();
+	const bool oldClipWaveform = m_showClipWaveform;
 
 	loadPreset(dataFile.content().toElement());
 	
 	setMuted(oldMute);
 	setSolo(oldSolo);
 	setMutedBeforeSolo(oldMutedBeforeSolo);
+	setShowClipWaveform(oldClipWaveform);
 	
 	m_mixerChannelModel.setValue(mixerChannel);
 	Engine::getSong()->setModified();

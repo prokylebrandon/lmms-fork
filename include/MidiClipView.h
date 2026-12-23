@@ -25,9 +25,12 @@
 #ifndef LMMS_GUI_MIDI_CLIP_VIEW_H
 #define LMMS_GUI_MIDI_CLIP_VIEW_H
 
+#include <QPointer>
 #include <QStaticText>
+#include <optional>
 #include "ClipView.h"
 #include "embed.h"
+#include "Instrument.h"
 
 namespace lmms
 {
@@ -110,6 +113,11 @@ private:
 	QStaticText m_staticTextName;
 
 	bool m_legacySEPattern;
+
+	//! The audio this clip should draw, or nothing if it should draw notes
+	auto waveform() -> std::optional<ClipWaveform>;
+	void paintWaveform(QPainter& p, const ClipWaveform& wave, const QColor& color);
+	QPointer<Instrument> m_waveSource;
 
 	bool isResizableBeforeStart() override { return false; }
 	

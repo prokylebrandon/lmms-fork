@@ -52,6 +52,7 @@ public:
 	void playNote( NotePlayHandle * _n,
 						SampleFrame* _working_buffer ) override;
 	void deleteNotePluginData( NotePlayHandle * _n ) override;
+	auto clipWaveform() const -> std::optional<ClipWaveform> override;
 
 	void saveSettings(QDomDocument& doc, QDomElement& elem) override;
 	void loadSettings(const QDomElement& elem) override;

@@ -244,6 +244,15 @@ public:
 		return &m_useMasterPitchModel;
 	}
 
+	//! Whether Song Editor clips draw the instrument's audio instead of its notes
+	bool showsClipWaveform() const { return m_showClipWaveform; }
+	void setShowClipWaveform(bool show)
+	{
+		if (show == m_showClipWaveform) { return; }
+		m_showClipWaveform = show;
+		emit clipWaveformChanged();
+	}
+
 	void setPreviewMode( const bool );
 
 	bool isPreviewMode() const
@@ -262,6 +271,7 @@ public:
 
 signals:
 	void instrumentChanged();
+	void clipWaveformChanged();
 	void midiNoteOn( const lmms::Note& );
 	void midiNoteOff( const lmms::Note& );
 	void newNote();
@@ -306,6 +316,7 @@ private:
 	bool m_silentBuffersProcessed;
 
 	bool m_previewMode;
+	bool m_showClipWaveform = false;
 
 	IntModel m_baseNoteModel;	//!< The "A4" or "440 Hz" key (default 69)
 	IntModel m_firstKeyModel;	//!< First key the instrument reacts to
