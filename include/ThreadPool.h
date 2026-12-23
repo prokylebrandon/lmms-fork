@@ -36,6 +36,8 @@
 #include <type_traits>
 #include <vector>
 
+#include "lmms_export.h"
+
 namespace lmms {
 //! A thread pool that can be used for asynchronous processing.
 class ThreadPool
@@ -57,10 +59,12 @@ public:
 			if constexpr (!std::is_same_v<ReturnType, void>)
 			{
 				promise->set_value(std::apply(fn, args));
-				return;
 			}
-			std::apply(fn, args);
-			promise->set_value();
+			else
+			{
+				std::apply(fn, args);
+				promise->set_value();
+			}
 		};
 
 		{
@@ -76,7 +80,7 @@ public:
 	auto numWorkers() const -> size_t;
 
 	//! Return the global `ThreadPool` instance.
-	static auto instance() -> ThreadPool&;
+	LMMS_EXPORT static auto instance() -> ThreadPool&;
 
 private:
 	ThreadPool(size_t numWorkers);

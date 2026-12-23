@@ -513,6 +513,11 @@ jobs:
           ctest --output-on-failure -j2
       - name: Package
         run: cmake --build build --target package
+      - name: Check Rubber Band is in the installer
+        run: |
+          if (-not (Get-ChildItem build\_CPack_Packages -Recurse -Filter '*rubberband*.dll')) {
+            throw 'The Rubber Band DLL is missing from the installer'
+          }
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:

@@ -33,8 +33,11 @@
 #include "Instrument.h"
 #include "Sample.h"
 #include "SampleProcessor.h"
+#include "TimeStretcher.h"
 
+#include <QTimer>
 #include <atomic>
+#include <future>
 #include "LmmsTypes.h"
 
 
@@ -47,7 +50,15 @@ class AudioFileProcessor : public Instrument
 {
 	Q_OBJECT
 public:
+	//! A processed sample and the waveform drawn for it
+	struct ProcessedSample
+	{
+		std::shared_ptr<const SampleBuffer> buffer;
+		std::shared_ptr<const SampleThumbnailCache> thumbnail;
+	};
+
 	AudioFileProcessor( InstrumentTrack * _instrument_track );
+	~AudioFileProcessor() override;
 
 	void playNote( NotePlayHandle * _n,
 						SampleFrame* _working_buffer ) override;
@@ -88,6 +99,12 @@ public:
 
 	const SampleToolSettings& toolSettings() const { return m_toolSettings; }
 	void setToolSettings(const SampleToolSettings& settings);
+	const StretchSettings& stretchSettings() const { return m_stretchSettings; }
+	//! Processing starts in the background, and the old audio plays until it is done
+	void setStretchSettings(StretchSettings settings);
+	bool isProcessing() const { return m_task != nullptr; }
+	//! Waits for background processing and puts its result to use
+	void finishProcessing();
 	float fadeIn() const { return m_fadeIn.load(std::memory_order_relaxed); }
 	float fadeOut() const { return m_fadeOut.load(std::memory_order_relaxed); }
 	//! Fade lengths as fractions of the region between the start and end points
@@ -112,6 +129,7 @@ signals:
 	void isPlaying( lmms::f_cnt_t _current_frame );
 	void sampleUpdated();
 	void toolsChanged();
+	void processingChanged();
 
 private:
 	Sample m_sample;
@@ -129,15 +147,28 @@ private:
 	f_cnt_t m_nextPlayStartPoint;
 	bool m_nextPlayBackwards;
 
+	//! A stretch running on a worker thread
+	struct StretchTask
+	{
+		std::shared_ptr<std::atomic<bool>> cancel = std::make_shared<std::atomic<bool>>(false);
+		std::future<ProcessedSample> result;
+	};
+
 	void installSource(std::shared_ptr<const SampleBuffer> source,
 		std::shared_ptr<const SampleThumbnailCache> thumbnail);
 	void rebuildSample();
+	void installSample(ProcessedSample processed);
+	void cancelProcessing();
 	void updateFades();
 
 	std::shared_ptr<const SampleBuffer> m_sourceBuffer = SampleBuffer::emptyBuffer();
 	std::shared_ptr<const SampleThumbnailCache> m_sourceThumbnailCache;
 	SampleToolSettings m_toolSettings;
 	SampleToolSettings m_appliedToolSettings;
+	StretchSettings m_stretchSettings;
+	StretchSettings m_appliedStretchSettings;
+	std::unique_ptr<StretchTask> m_task;
+	QTimer m_taskTimer;
 	std::atomic<float> m_fadeIn{0.f};
 	std::atomic<float> m_fadeOut{0.f};
 } ;

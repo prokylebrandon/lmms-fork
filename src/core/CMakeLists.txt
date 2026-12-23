@@ -83,6 +83,7 @@ set(LMMS_SRCS
 	core/ThreadPool.cpp
 	core/Timeline.cpp
 	core/TimePos.cpp
+	core/TimeStretcher.cpp
 	core/ToolPlugin.cpp
 	core/Track.cpp
 	core/TrackContainer.cpp

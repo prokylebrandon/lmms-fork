@@ -19,6 +19,7 @@ liblilv-dev
 liblist-moreutils-perl
 libmp3lame-dev
 libogg-dev
+librubberband-dev
 libqt5svg5-dev
 libqt5x11extras5-dev
 libsamplerate0-dev

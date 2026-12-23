@@ -30,6 +30,7 @@
 #include "SampleCache.h"
 #include "SampleThumbnailCache.h"
 #include "Song.h"
+#include "ThreadPool.h"
 
 #include "LmmsTypes.h"
 #include "plugin_export.h"
@@ -37,6 +38,8 @@
 #include <QDomElement>
 
 #include <algorithm>
+#include <list>
+#include <optional>
 
 
 namespace lmms
@@ -83,6 +86,14 @@ AudioFileProcessor::AudioFileProcessor( InstrumentTrack * _instrument_track ) :
 	m_nextPlayStartPoint( 0 ),
 	m_nextPlayBackwards( false )
 {
+	m_taskTimer.setInterval(30);
+	connect(&m_taskTimer, &QTimer::timeout, this, [this] {
+		if (m_task && m_task->result.wait_for(std::chrono::seconds{0}) == std::future_status::ready)
+		{
+			finishProcessing();
+		}
+	});
+
 	connect( &m_reverseModel, SIGNAL( dataChanged() ),
 				this, SLOT( reverseModelChanged() ), Qt::DirectConnection );
 	connect( &m_ampModel, SIGNAL( dataChanged() ),
@@ -142,7 +153,66 @@ void skipIntoSample(Sample::PlaybackState& state, const Sample& sample, Sample::
 	state.setFrameIndex(static_cast<int>(std::min<long long>(frame, sample.endFrame())));
 }
 
+auto clamped(StretchSettings settings) -> StretchSettings
+{
+	settings.semitones = std::clamp(settings.semitones, -StretchSettings::MaxSemitones, StretchSettings::MaxSemitones);
+	settings.cents = std::clamp(settings.cents, -StretchSettings::MaxCents, StretchSettings::MaxCents);
+	// Also rejects the zero that an unreadable attribute turns into, and NaN
+	settings.timeRatio = settings.timeRatio > 0.0
+		? std::clamp(settings.timeRatio, StretchSettings::MinTimeRatio, StretchSettings::MaxTimeRatio)
+		: 1.0;
+	return settings;
+}
+
+//! Stretching is slow, so recent results are kept. This also lets clips with the same settings share audio.
+struct CachedStretch
+{
+	std::weak_ptr<const SampleBuffer> source;
+	SampleToolSettings tools;
+	StretchSettings stretch;
+	AudioFileProcessor::ProcessedSample processed;
+};
+
+// Most recently used first. Only touched by the main thread.
+std::list<CachedStretch> s_stretchCache;
+constexpr std::size_t MaxCachedFrames = 16'000'000; // about 128 MB
+
+auto findStretched(const std::shared_ptr<const SampleBuffer>& source, const SampleToolSettings& tools,
+	const StretchSettings& stretch) -> std::optional<AudioFileProcessor::ProcessedSample>
+{
+	for (auto it = s_stretchCache.begin(); it != s_stretchCache.end(); ++it)
+	{
+		if (it->source.lock() == source && it->tools == tools && it->stretch == stretch)
+		{
+			s_stretchCache.splice(s_stretchCache.begin(), s_stretchCache, it);
+			return it->processed;
+		}
+	}
+	return std::nullopt;
+}
+
+void storeStretched(const std::shared_ptr<const SampleBuffer>& source, const SampleToolSettings& tools,
+	const StretchSettings& stretch, const AudioFileProcessor::ProcessedSample& processed)
+{
+	s_stretchCache.push_front({source, tools, stretch, processed});
+
+	auto frames = std::size_t{0};
+	s_stretchCache.remove_if([&frames](const CachedStretch& entry) {
+		if (entry.source.expired()) { return true; }
+		frames += entry.processed.buffer->size();
+		return frames > MaxCachedFrames;
+	});
+}
+
 } // namespace
+
+AudioFileProcessor::~AudioFileProcessor()
+{
+	cancelProcessing();
+}
+
+
+
 
 void AudioFileProcessor::playNote( NotePlayHandle * _n,
 						SampleFrame* _working_buffer )
@@ -247,8 +317,9 @@ void AudioFileProcessor::deleteNotePluginData( NotePlayHandle * _n )
 
 void AudioFileProcessor::saveSettings(QDomDocument& doc, QDomElement& elem)
 {
-	elem.setAttribute("src", m_sample.sampleFile());
-	if (m_sample.sampleFile().isEmpty())
+	// The source, because m_sample may still hold earlier audio while the source is being processed
+	elem.setAttribute("src", m_sourceBuffer->audioFile());
+	if (m_sourceBuffer->audioFile().isEmpty())
 	{
 		elem.setAttribute("sampledata", m_sourceBuffer->toBase64());
 	}
@@ -265,6 +336,11 @@ void AudioFileProcessor::saveSettings(QDomDocument& doc, QDomElement& elem)
 	if (m_toolSettings.swapStereo) { elem.setAttribute("swapstereo", 1); }
 	if (fadeIn() > 0.f) { elem.setAttribute("fadein", static_cast<double>(fadeIn())); }
 	if (fadeOut() > 0.f) { elem.setAttribute("fadeout", static_cast<double>(fadeOut())); }
+	// Saved even where this build cannot apply them
+	if (m_stretchSettings.enabled) { elem.setAttribute("stretchmode", 1); }
+	if (m_stretchSettings.semitones != 0) { elem.setAttribute("stretchsemitones", m_stretchSettings.semitones); }
+	if (m_stretchSettings.cents != 0) { elem.setAttribute("stretchcents", m_stretchSettings.cents); }
+	if (m_stretchSettings.timeRatio != 1.0) { elem.setAttribute("stretchtime", m_stretchSettings.timeRatio); }
 }
 
 
@@ -277,6 +353,10 @@ void AudioFileProcessor::loadSettings(const QDomElement& elem)
 	m_toolSettings.swapStereo = elem.attribute("swapstereo").toInt() != 0;
 	m_fadeIn.store(std::clamp(elem.attribute("fadein").toFloat(), 0.f, 1.f), std::memory_order_relaxed);
 	m_fadeOut.store(std::clamp(elem.attribute("fadeout").toFloat(), 0.f, 1.f), std::memory_order_relaxed);
+
+	m_stretchSettings = clamped({elem.attribute("stretchmode").toInt() != 0,
+		elem.attribute("stretchsemitones").toInt(), elem.attribute("stretchcents").toInt(),
+		elem.attribute("stretchtime", "1").toDouble()});
 
 	if (auto srcFile = elem.attribute("src"); !srcFile.isEmpty())
 	{
@@ -318,7 +398,9 @@ void AudioFileProcessor::loadSettings(const QDomElement& elem)
 		m_interpolationModel.setValue(1.0f); // linear by default
 	}
 
-	if (m_appliedToolSettings != m_toolSettings) { rebuildSample(); }
+	if (m_appliedToolSettings != m_toolSettings || m_appliedStretchSettings != m_stretchSettings) { rebuildSample(); }
+	// Loading must end with the final audio in place, so that playback and export cannot start on anything else
+	finishProcessing();
 	pointChanged();
 	emit sampleUpdated();
 }
@@ -409,8 +491,8 @@ void AudioFileProcessor::setAudioFile(const QString& _audio_file, bool _rename)
 	// is current channel-name equal to previous-filename??
 	if( _rename && (!instrumentTrack()->instrument() || instrumentTrack()->instrument() == this) &&
 		( instrumentTrack()->name() ==
-			QFileInfo(m_sample.sampleFile()).fileName() ||
-				m_sample.sampleFile().isEmpty()))
+			QFileInfo(m_sourceBuffer->audioFile()).fileName() ||
+				m_sourceBuffer->audioFile().isEmpty()))
 	{
 		// then set it to new one
 		instrumentTrack()->setName( PathUtil::cleanName( _audio_file ) );
@@ -436,22 +518,120 @@ void AudioFileProcessor::installSource(std::shared_ptr<const SampleBuffer> sourc
 
 void AudioFileProcessor::rebuildSample()
 {
+	cancelProcessing();
+	m_appliedToolSettings = m_toolSettings;
+	m_appliedStretchSettings = m_stretchSettings;
+
+	const auto stretching = m_stretchSettings.changesAudio() && TimeStretcher::isAvailable()
+		&& !m_sourceBuffer->empty();
+	if (stretching)
+	{
+		if (auto cached = findStretched(m_sourceBuffer, m_toolSettings, m_stretchSettings))
+		{
+			installSample(std::move(*cached));
+			return;
+		}
+	}
+
 	// Do the slow work first, so the audio engine is only held for the swap
 	auto buffer = SampleProcessor::process(m_sourceBuffer, m_toolSettings);
-	auto thumbnail = buffer == m_sourceBuffer && m_sourceThumbnailCache
-		? m_sourceThumbnailCache
-		: std::make_shared<const SampleThumbnailCache>(*buffer);
+	if (!stretching)
+	{
+		auto thumbnail = buffer == m_sourceBuffer && m_sourceThumbnailCache
+			? m_sourceThumbnailCache
+			: std::make_shared<const SampleThumbnailCache>(*buffer);
+		installSample({std::move(buffer), std::move(thumbnail)});
+		return;
+	}
+
+	m_task = std::make_unique<StretchTask>();
+	// The worker only gets immutable or shared data, never this object, which may be destroyed first
+	m_task->result = ThreadPool::instance().enqueue(
+		[buffer, settings = m_stretchSettings, cancel = m_task->cancel]() -> ProcessedSample {
+			try
+			{
+				auto stretched = TimeStretcher::process(buffer, settings, cancel.get());
+				if (!stretched) { return {}; }
+				return {stretched, std::make_shared<const SampleThumbnailCache>(*stretched)};
+			}
+			catch (const std::bad_alloc&)
+			{
+				qWarning("AudioFileProcessor: not enough memory to stretch this sample");
+				return {};
+			}
+		});
+	m_taskTimer.start();
+	TimeStretcher::addPending(this, [this] { finishProcessing(); });
+	emit processingChanged();
+}
+
+
+
+
+void AudioFileProcessor::finishProcessing()
+{
+	if (!m_task) { return; }
+
+	const auto task = std::move(m_task);
+	m_taskTimer.stop();
+	TimeStretcher::removePending(this);
+
+	// Empty if the work failed, in which case the audio stays as it was
+	if (auto processed = task->result.get(); processed.buffer)
+	{
+		storeStretched(m_sourceBuffer, m_appliedToolSettings, m_appliedStretchSettings, processed);
+		installSample(std::move(processed));
+	}
+	emit processingChanged();
+}
+
+
+
+
+void AudioFileProcessor::cancelProcessing()
+{
+	if (!m_task) { return; }
+
+	m_task->cancel->store(true, std::memory_order_relaxed);
+	m_task.reset();
+	m_taskTimer.stop();
+	TimeStretcher::removePending(this);
+	// No signal here: this also runs from the destructor, and the caller reports the new state
+}
+
+
+
+
+void AudioFileProcessor::installSample(ProcessedSample processed)
+{
 	{
 		const auto guard = Engine::audioEngine()->requestChangesGuard();
-		m_sample = Sample{std::move(buffer)};
+		m_sample = Sample{std::move(processed.buffer)};
 		m_sample.setAmplification(m_ampModel.value() / 100.0f);
 		m_sample.setReversed(m_reverseModel.value());
-		m_sampleThumbnailCache = std::move(thumbnail);
-		m_appliedToolSettings = m_toolSettings;
+		m_sampleThumbnailCache = std::move(processed.thumbnail);
 		pointChanged();
 	}
 	loopPointChanged();
 	emit sampleUpdated();
+}
+
+
+
+
+void AudioFileProcessor::setStretchSettings(StretchSettings settings)
+{
+	settings = clamped(settings);
+	if (settings == m_stretchSettings) { return; }
+	m_stretchSettings = settings;
+
+	// Changing values that have no effect, as in Resample mode, needs no processing
+	if (!settings.changesAudio() && !m_appliedStretchSettings.changesAudio())
+	{
+		m_appliedStretchSettings = settings;
+	}
+	else { rebuildSample(); }
+	emit toolsChanged();
 }
 
 

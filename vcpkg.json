@@ -62,6 +62,11 @@
 			"default-features": false
 		},
 		{
+			"name": "rubberband",
+			"default-features": false,
+			"platform": "!mingw"
+		},
+		{
 			"name": "sdl2",
 			"default-features": false
 		},

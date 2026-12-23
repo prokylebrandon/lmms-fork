@@ -26,6 +26,7 @@
 #cmakedefine LMMS_HAVE_MP3LAME
 #cmakedefine LMMS_HAVE_SNDFILE_MP3
 #cmakedefine LMMS_HAVE_OGGVORBIS
+#cmakedefine LMMS_HAVE_RUBBERBAND
 #cmakedefine LMMS_HAVE_SNDIO
 #cmakedefine LMMS_HAVE_PORTAUDIO
 #cmakedefine LMMS_HAVE_PULSEAUDIO

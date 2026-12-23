@@ -16,6 +16,7 @@ set(LMMS_TESTS
 	src/tracks/AutomationTrackTest.cpp
 	src/plugins/AfpCompatibilityTest.cpp
 	src/core/SampleProcessorTest.cpp
+	src/core/TimeStretcherTest.cpp
 )
 
 if(LMMS_HAVE_VST3)

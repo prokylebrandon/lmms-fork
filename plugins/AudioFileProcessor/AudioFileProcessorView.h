@@ -28,7 +28,13 @@
 #include "InstrumentView.h"
 
 
+class QComboBox;
+class QDialog;
+class QDoubleSpinBox;
+class QLabel;
 class QPushButton;
+class QSpinBox;
+class QTimer;
 
 namespace lmms
 {
@@ -57,6 +63,9 @@ protected slots:
 	void openAudioFile();
 	void refreshWaveform();
 	void showToolsMenu();
+	void showStretchPanel();
+	void updateStretchPanel();
+	void applyStretchPanel();
 
 protected:
 	virtual void dragEnterEvent(QDragEnterEvent* dee);
@@ -66,6 +75,7 @@ protected:
 	// Private methods
 private:
 	virtual void modelChanged();
+	void createStretchPanel();
 
 	// Private members
 private:
@@ -81,6 +91,16 @@ private:
 	PixmapButton* m_stutterButton;
 	ComboBox* m_interpBox;
 	QPushButton* m_toolsButton;
+	QPushButton* m_stretchButton;
+
+	// Created the first time it is opened
+	QDialog* m_stretchPanel = nullptr;
+	QComboBox* m_stretchMode = nullptr;
+	QSpinBox* m_semitones = nullptr;
+	QSpinBox* m_cents = nullptr;
+	QDoubleSpinBox* m_timeRatio = nullptr;
+	QLabel* m_stretchStatus = nullptr;
+	QTimer* m_stretchDelay = nullptr;
 } ;
 
 } // namespace gui

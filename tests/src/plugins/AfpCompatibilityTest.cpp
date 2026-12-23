@@ -239,6 +239,97 @@ Q_UNUSED(matches)
 		QVERIFY(!afp.toolSettings().any());
 		QCOMPARE(afp.sample().toBase64(), embeddedSample());
 	}
+
+	void stretchSettingsAreSavedAndAppliedOnLoad()
+	{
+		using namespace lmms;
+		logLine("case stretch load");
+		InstrumentTrack track(Engine::getSong());
+		AudioFileProcessor afp(&track);
+		const auto originalFrames = SampleBuffer::fromBase64(embeddedSample())->size();
+
+		QDomDocument doc;
+		auto input = doc.createElement("audiofileprocessor");
+		afp.saveSettings(doc, input);
+		input.setAttribute("sampledata", embeddedSample());
+		const auto plain = input.cloneNode().toElement();
+		afp.loadSettings(input);
+
+		auto saved = doc.createElement("audiofileprocessor");
+		afp.saveSettings(doc, saved);
+		for (const auto name : {"stretchmode", "stretchsemitones", "stretchcents", "stretchtime"})
+		{
+			QVERIFY(!saved.hasAttribute(name));
+		}
+
+		input.setAttribute("stretchmode", "1");
+		input.setAttribute("stretchsemitones", "3");
+		input.setAttribute("stretchcents", "-20");
+		input.setAttribute("stretchtime", "2");
+		afp.loadSettings(input);
+
+		// Loading must not leave anything running, or export could start too early
+		QVERIFY(!afp.isProcessing());
+		const auto ratio = TimeStretcher::isAvailable() ? 2 : 1;
+		QCOMPARE(afp.sample().sampleSize(), originalFrames * ratio);
+		QCOMPARE(afp.sample().endFrame(), static_cast<int>(originalFrames) * ratio);
+
+		saved = doc.createElement("audiofileprocessor");
+		afp.saveSettings(doc, saved);
+		QCOMPARE(saved.attribute("sampledata"), embeddedSample());
+		QCOMPARE(saved.attribute("stretchmode"), QString("1"));
+		QCOMPARE(saved.attribute("stretchsemitones"), QString("3"));
+		QCOMPARE(saved.attribute("stretchcents"), QString("-20"));
+		QCOMPARE(saved.attribute("stretchtime"), QString("2"));
+
+		// Settings without these attributes must give back exactly the old audio
+		afp.loadSettings(plain);
+		QVERIFY(!afp.stretchSettings().enabled);
+		QCOMPARE(afp.sample().toBase64(), embeddedSample());
+	}
+
+	void stretchingRunsInTheBackground()
+	{
+		using namespace lmms;
+		logLine("case stretch background");
+		InstrumentTrack track(Engine::getSong());
+		AudioFileProcessor afp(&track);
+
+		QDomDocument doc;
+		auto input = doc.createElement("audiofileprocessor");
+		afp.saveSettings(doc, input);
+		input.setAttribute("sampledata", embeddedSample());
+		afp.loadSettings(input);
+		const auto originalFrames = afp.sample().sampleSize();
+		const auto available = TimeStretcher::isAvailable();
+
+		afp.setStretchSettings({true, 0, 0, 2.0});
+		// The old audio stays in place until the new audio is ready
+		QCOMPARE(afp.isProcessing(), available);
+		QCOMPARE(afp.sample().sampleSize(), originalFrames);
+
+		// A newer request replaces the one still running
+		afp.setStretchSettings({true, 0, 0, 3.0});
+		TimeStretcher::finishPending();
+		QVERIFY(!afp.isProcessing());
+		QCOMPARE(afp.sample().sampleSize(), originalFrames * (available ? 3 : 1));
+
+		// Without export asking for it, the result arrives through the event loop
+		afp.setStretchSettings({true, 0, 0, 1.5});
+		QTRY_VERIFY(!afp.isProcessing());
+		QCOMPARE(afp.sample().sampleSize(), available ? originalFrames * 3 / 2 : originalFrames);
+
+		afp.setStretchSettings({false, 0, 0, 1.5});
+		QVERIFY(!afp.isProcessing());
+		QCOMPARE(afp.sample().toBase64(), embeddedSample());
+
+		// Destroying the instrument while it is working must be safe
+		auto temporary = std::make_unique<AudioFileProcessor>(&track);
+		temporary->loadSettings(input);
+		temporary->setStretchSettings({true, 5, 0, 4.0});
+		temporary.reset();
+		TimeStretcher::finishPending();
+	}
 };
 
 QTEST_GUILESS_MAIN(AfpCompatibilityTest)

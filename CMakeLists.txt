@@ -86,6 +86,7 @@ OPTION(WANT_LV2		"Include Lv2 plugins" ON)
 OPTION(WANT_VST3	"Include VST3 plugin host (PRESTIGE)" ON)
 OPTION(WANT_SUIL	"Include SUIL for LV2 plugin UIs" ON)
 OPTION(WANT_MP3LAME	"Include MP3/Lame support" ON)
+OPTION(WANT_RUBBERBAND	"Include Rubber Band pitch and time stretching" ON)
 OPTION(WANT_OGGVORBIS	"Include OGG/Vorbis support" ON)
 OPTION(WANT_PULSEAUDIO	"Include PulseAudio support" ON)
 OPTION(WANT_PORTAUDIO	"Include PortAudio support" ON)
@@ -496,6 +497,19 @@ IF(NOT LMMS_HAVE_PULSEAUDIO)
 	SET(PULSEAUDIO_LIBRARIES "")
 ENDIF(NOT LMMS_HAVE_PULSEAUDIO)
 
+
+# check for the Rubber Band Library
+if(WANT_RUBBERBAND)
+	find_package(RubberBand)
+	if(RubberBand_FOUND)
+		set(LMMS_HAVE_RUBBERBAND TRUE)
+		set(STATUS_RUBBERBAND "OK")
+	else()
+		set(STATUS_RUBBERBAND "not found, please install librubberband-dev (or similar)")
+	endif()
+else()
+	set(STATUS_RUBBERBAND "Disabled for build")
+endif()
 
 # check for MP3/Lame-libraries
 IF(WANT_MP3LAME)
@@ -910,6 +924,7 @@ MESSAGE(
 "* FLAC                        : OK\n"
 "* OGG/VORBIS                  : ${STATUS_OGGVORBIS}\n"
 "* MP3/Lame                    : ${STATUS_MP3LAME}\n"
+"* Rubber Band stretching      : ${STATUS_RUBBERBAND}\n"
 )
 
 MESSAGE(

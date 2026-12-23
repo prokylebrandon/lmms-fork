@@ -27,10 +27,20 @@
 #include "AudioFileProcessor.h"
 #include "AudioFileProcessorWaveView.h"
 
-#include <QPainter>
 #include <QAction>
+#include <QComboBox>
+#include <QDialog>
+#include <QDoubleSpinBox>
+#include <QFormLayout>
+#include <QLabel>
 #include <QMenu>
+#include <QPainter>
 #include <QPushButton>
+#include <QSignalBlocker>
+#include <QSpinBox>
+#include <QTimer>
+
+#include <cmath>
 
 #include "ComboBox.h"
 #include "DataFile.h"
@@ -144,6 +154,14 @@ AudioFileProcessorView::AudioFileProcessorView(Instrument* instrument,
 	m_toolsButton->setCursor(Qt::PointingHandCursor);
 	m_toolsButton->setToolTip(tr("Sample tools. Drag the orange squares on the waveform to fade."));
 	connect(m_toolsButton, &QPushButton::clicked, this, &AudioFileProcessorView::showToolsMenu);
+
+	m_stretchButton = new QPushButton(tr("Stretch"), this);
+	m_stretchButton->setGeometry(124, 149, 58, 19);
+	m_stretchButton->setStyleSheet("padding: 0px;");
+	m_stretchButton->setFont(adjustedToPixelSize(font(), SMALL_FONT_SIZE));
+	m_stretchButton->setCursor(Qt::PointingHandCursor);
+	m_stretchButton->setToolTip(tr("Change pitch and length separately"));
+	connect(m_stretchButton, &QPushButton::clicked, this, &AudioFileProcessorView::showStretchPanel);
 
 // wavegraph
 	m_waveView = 0;
@@ -304,6 +322,115 @@ void AudioFileProcessorView::showToolsMenu()
 	Engine::getSong()->setModified();
 }
 
+void AudioFileProcessorView::createStretchPanel()
+{
+	m_stretchPanel = new QDialog(this, Qt::Tool);
+	m_stretchPanel->setWindowTitle(tr("Stretch"));
+
+	m_stretchMode = new QComboBox(m_stretchPanel);
+	m_stretchMode->addItem(tr("Resample"));
+	m_stretchMode->addItem(tr("Stretch"));
+
+	m_semitones = new QSpinBox(m_stretchPanel);
+	m_semitones->setRange(-StretchSettings::MaxSemitones, StretchSettings::MaxSemitones);
+	m_cents = new QSpinBox(m_stretchPanel);
+	m_cents->setRange(-StretchSettings::MaxCents, StretchSettings::MaxCents);
+	m_timeRatio = new QDoubleSpinBox(m_stretchPanel);
+	m_timeRatio->setDecimals(3);
+	m_timeRatio->setRange(StretchSettings::MinTimeRatio, StretchSettings::MaxTimeRatio);
+	m_timeRatio->setSingleStep(0.05);
+	m_timeRatio->setSuffix("x");
+
+	m_stretchStatus = new QLabel(m_stretchPanel);
+	m_stretchStatus->setWordWrap(true);
+	m_stretchStatus->setMinimumWidth(180);
+
+	auto layout = new QFormLayout(m_stretchPanel);
+	layout->addRow(tr("Mode"), m_stretchMode);
+	layout->addRow(tr("Semitones"), m_semitones);
+	layout->addRow(tr("Cents"), m_cents);
+	layout->addRow(tr("Time"), m_timeRatio);
+	layout->addRow(m_stretchStatus);
+
+	// Wait until the values stop changing, so that each step does not start processing again
+	m_stretchDelay = new QTimer(this);
+	m_stretchDelay->setSingleShot(true);
+	m_stretchDelay->setInterval(400);
+	connect(m_stretchDelay, &QTimer::timeout, this, &AudioFileProcessorView::applyStretchPanel);
+
+	const auto changed = [this] { m_stretchDelay->start(); };
+	for (auto spinBox : {m_semitones, m_cents})
+	{
+		spinBox->setKeyboardTracking(false);
+		connect(spinBox, qOverload<int>(&QSpinBox::valueChanged), this, changed);
+	}
+	m_timeRatio->setKeyboardTracking(false);
+	connect(m_timeRatio, qOverload<double>(&QDoubleSpinBox::valueChanged), this, changed);
+	connect(m_stretchMode, qOverload<int>(&QComboBox::currentIndexChanged), this,
+		&AudioFileProcessorView::applyStretchPanel);
+}
+
+void AudioFileProcessorView::showStretchPanel()
+{
+	if (!m_stretchPanel) { createStretchPanel(); }
+	updateStretchPanel();
+	m_stretchPanel->show();
+	m_stretchPanel->raise();
+	m_stretchPanel->activateWindow();
+}
+
+void AudioFileProcessorView::updateStretchPanel()
+{
+	const auto afp = castModel<AudioFileProcessor>();
+	m_stretchButton->setText(afp->isProcessing() ? tr("Working...") : tr("Stretch"));
+	if (!m_stretchPanel) { return; }
+
+	const auto settings = afp->stretchSettings();
+	// Leave the values alone while the user is still changing them
+	if (!m_stretchDelay->isActive())
+	{
+		const auto modeBlocker = QSignalBlocker{m_stretchMode};
+		const auto semitonesBlocker = QSignalBlocker{m_semitones};
+		const auto centsBlocker = QSignalBlocker{m_cents};
+		const auto timeBlocker = QSignalBlocker{m_timeRatio};
+		m_stretchMode->setCurrentIndex(settings.enabled ? 1 : 0);
+		m_semitones->setValue(settings.semitones);
+		m_cents->setValue(settings.cents);
+		m_timeRatio->setValue(settings.timeRatio);
+	}
+
+	const auto stretchMode = m_stretchMode->currentIndex() == 1;
+	m_semitones->setEnabled(stretchMode);
+	m_cents->setEnabled(stretchMode);
+	m_timeRatio->setEnabled(stretchMode);
+
+	if (!TimeStretcher::isAvailable())
+	{
+		m_stretchStatus->setText(tr("This build has no Rubber Band. Settings are saved but not applied."));
+	}
+	else { m_stretchStatus->setText(afp->isProcessing() ? tr("Processing...") : QString{}); }
+}
+
+void AudioFileProcessorView::applyStretchPanel()
+{
+	m_stretchDelay->stop();
+	const auto afp = castModel<AudioFileProcessor>();
+
+	auto settings = afp->stretchSettings();
+	settings.enabled = m_stretchMode->currentIndex() == 1;
+	settings.semitones = m_semitones->value();
+	settings.cents = m_cents->value();
+	// The box shows fewer decimals than a project may hold, so only take a value that was changed
+	if (std::abs(m_timeRatio->value() - settings.timeRatio) > 0.0005) { settings.timeRatio = m_timeRatio->value(); }
+
+	if (settings != afp->stretchSettings())
+	{
+		afp->setStretchSettings(settings);
+		Engine::getSong()->setModified();
+	}
+	updateStretchPanel();
+}
+
 void AudioFileProcessorView::openAudioFile()
 {
 	QString af = FileDialog::openAudioFile();
@@ -319,6 +446,9 @@ void AudioFileProcessorView::modelChanged()
 	auto a = castModel<AudioFileProcessor>();
 	connect(a, &AudioFileProcessor::sampleUpdated, this, &AudioFileProcessorView::sampleUpdated);
 	connect(a, &AudioFileProcessor::toolsChanged, this, &AudioFileProcessorView::refreshWaveform);
+	connect(a, &AudioFileProcessor::toolsChanged, this, &AudioFileProcessorView::updateStretchPanel);
+	connect(a, &AudioFileProcessor::processingChanged, this, &AudioFileProcessorView::updateStretchPanel);
+	connect(a, &AudioFileProcessor::sampleUpdated, this, &AudioFileProcessorView::updateStretchPanel);
 	m_ampKnob->setModel(&a->ampModel());
 	m_startKnob->setModel(&a->startPointModel());
 	m_endKnob->setModel(&a->endPointModel());
@@ -328,6 +458,7 @@ void AudioFileProcessorView::modelChanged()
 	m_stutterButton->setModel(&a->stutterModel());
 	m_interpBox->setModel(&a->interpolationModel());
 	sampleUpdated();
+	updateStretchPanel();
 }
 
 } // namespace gui

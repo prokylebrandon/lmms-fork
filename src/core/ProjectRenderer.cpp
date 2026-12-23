@@ -35,6 +35,7 @@
 #include "AudioFileOgg.h"
 #include "AudioFileMP3.h"
 #include "AudioFileFlac.h"
+#include "TimeStretcher.h"
 
 
 namespace lmms
@@ -135,6 +136,9 @@ void ProjectRenderer::startProcessing()
 
 	if( isReady() )
 	{
+		// Do not render while a sample is still waiting for its processed audio
+		TimeStretcher::finishPending();
+
 		// Have to do audio engine stuff with GUI-thread affinity in order to
 		// make slots connected to sampleRateChanged()-signals being called immediately.
 		Engine::audioEngine()->setAudioDevice(m_fileDev, false);
