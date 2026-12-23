@@ -26,6 +26,7 @@
 #define LMMS_GUI_AUTOMATION_CLIP_VIEW_H
 
 #include <QStaticText>
+#include <optional>
 
 #include "ClipView.h"
 
@@ -64,6 +65,10 @@ protected slots:
 protected:
 	void constructContextMenu( QMenu * ) override;
 	void mouseDoubleClickEvent(QMouseEvent * me ) override;
+	void mousePressEvent(QMouseEvent* me) override;
+	void mouseMoveEvent(QMouseEvent* me) override;
+	void mouseReleaseEvent(QMouseEvent* me) override;
+	void contextMenuEvent(QContextMenuEvent* cme) override;
 	void paintEvent( QPaintEvent * pe ) override;
 	void dragEnterEvent( QDragEnterEvent * _dee ) override;
 	void dropEvent( QDropEvent * _de ) override;
@@ -77,6 +82,22 @@ private:
 
 	//! @brief Preserves the auto points over different scale
 	void scaleTimemapToFit( float oldMin, float oldMax );
+
+	//! Editing points directly on the clip
+	enum class Drag { None, Point, Bend };
+	bool canEditPoints();
+	double pixelsPerTick() const;
+	QPointF toPixels(double tick, float value) const;
+	double tickAt(const QPoint& pos) const;
+	float valueAtHeight(const QPoint& pos) const;
+	std::optional<int> pointAt(const QPoint& pos) const;
+	std::optional<int> bendHandleAt(const QPoint& pos) const;
+	bool lineAt(const QPoint& pos) const;
+	void prepareForBending();
+	void bendSegment(int startKey, float middleValue);
+	void paintPoints(QPainter& p);
+	Drag m_drag = Drag::None;
+	int m_dragKey = 0;
 	
 	bool isResizableBeforeStart() override { return false; }
 } ;
