@@ -34,6 +34,8 @@
 #include <memory>
 
 #include "AudioEngine.h"
+#include "Mixer.h"
+#include "ClipRender.h"
 #include "Engine.h"
 #include "OutputSettings.h"
 #include "RenderManager.h"
@@ -390,6 +392,11 @@ void TrackOperationsWidget::bounceTrack()
 
 	auto renderManager = new RenderManager(settings, ProjectRenderer::ExportFileFormat::Wave, path);
 
+	// The bounce plays through Master again, so record before Master's effects and fader
+	auto capture = std::make_shared<RenderCapture>(RenderCapture::InputOf{Engine::mixer()->mixerChannel(0)});
+	Engine::audioEngine()->setRenderCapture(capture.get());
+	renderManager->setSource(capture.get());
+
 	auto progress = new QProgressDialog(tr("Bouncing \"%1\"...").arg(trackName), tr("Cancel"), 0, 100, nullptr);
 	progress->setWindowTitle(tr("Bounce to sample track"));
 	progress->setWindowModality(Qt::ApplicationModal);
@@ -414,8 +421,13 @@ void TrackOperationsWidget::bounceTrack()
 		progress->deleteLater();
 		renderManager->deleteLater();
 	});
-	connect(renderManager, &QObject::destroyed, [path, trackName, succeeded, bouncedTrack = QPointer<Track>(track)]()
+	connect(renderManager, &QObject::destroyed,
+		[path, trackName, succeeded, capture, bouncedTrack = QPointer<Track>(track)]()
 	{
+		{
+			const auto guard = Engine::audioEngine()->requestChangesGuard();
+			Engine::audioEngine()->setRenderCapture(nullptr);
+		}
 		if (*succeeded && QFileInfo::exists(path))
 		{
 			auto sampleTrack = Track::create(Track::Type::Sample, Engine::getSong());

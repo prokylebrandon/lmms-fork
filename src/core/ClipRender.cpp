@@ -63,6 +63,13 @@ RenderCapture::RenderCapture(const AudioBusHandle* bus, const MixerChannel* chan
 }
 
 
+RenderCapture::RenderCapture(InputOf input)
+	: RenderCapture(nullptr)
+{
+	m_inputOf = input.channel;
+}
+
+
 void RenderCapture::beginPeriod()
 {
 	std::fill(m_period.begin(), m_period.end(), SampleFrame{});
@@ -97,6 +104,12 @@ bool RenderCapture::busOutput(const AudioBusHandle* bus, mix_ch_t destination, c
 		return true;
 	}
 	return bus == m_bus || destination != m_channel->index();
+}
+
+
+void RenderCapture::channelInput(const MixerChannel* channel, const AudioBuffer& buffer)
+{
+	if (channel == m_inputOf) { copyStereo(buffer, m_period, [](std::size_t) { return 1.f; }); }
 }
 
 

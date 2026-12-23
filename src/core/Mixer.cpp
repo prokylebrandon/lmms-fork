@@ -217,6 +217,7 @@ void MixerChannel::doProcessing()
 
 		const float v = m_volumeModel.value();
 
+		if (capture) { capture->channelInput(this, m_buffer); }
 		m_stillRunning = m_fxChain.processAudioBuffer(m_buffer);
 		if (captured) { capture->channelOutput(m_buffer, m_volumeModel); }
 

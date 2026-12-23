@@ -61,18 +61,28 @@ class LMMS_EXPORT RenderCapture : public RenderSource
 public:
 	RenderCapture(const AudioBusHandle* bus, const MixerChannel* channel = nullptr);
 
+	//! Takes everything that arrives at @a channel instead, before its effects and fader
+	struct InputOf
+	{
+		const MixerChannel* channel;
+	};
+	explicit RenderCapture(InputOf input);
+
 	void beginPeriod() override;
 	std::span<const SampleFrame> period() override { return m_period; }
 
 	//! Called by a track that is about to send its output on. Returns whether that may reach the mixer.
 	bool busOutput(const AudioBusHandle* bus, mix_ch_t destination, const AudioBuffer& buffer);
 	bool captures(const MixerChannel* channel) const { return channel == m_channel; }
+	//! Called by every channel before its effects run
+	void channelInput(const MixerChannel* channel, const AudioBuffer& buffer);
 	//! Called by the captured channel once its effects have run
 	void channelOutput(const AudioBuffer& buffer, FloatModel& volume);
 
 private:
 	const AudioBusHandle* m_bus;
 	const MixerChannel* m_channel;
+	const MixerChannel* m_inputOf = nullptr;
 	std::vector<SampleFrame> m_period;
 };
 
