@@ -115,6 +115,13 @@ AudioFileProcessor::AudioFileProcessor( InstrumentTrack * _instrument_track ) :
 void AudioFileProcessor::playNote( NotePlayHandle * _n,
 						SampleFrame* _working_buffer )
 {
+	// A clip with its own sample settings is played by that clip's instance
+	if (auto own = _n->clipPlayback().instrument.get(); own && own != this)
+	{
+		own->playNote(_n, _working_buffer);
+		return;
+	}
+
 	const f_cnt_t frames = _n->framesLeftForCurrentPeriod();
 	const f_cnt_t offset = _n->noteOffset();
 
@@ -299,6 +306,8 @@ QString AudioFileProcessor::nodeName() const
 
 auto AudioFileProcessor::beatLen(NotePlayHandle* note) const -> f_cnt_t
 {
+	if (auto own = note->clipPlayback().instrument.get(); own && own != this) { return own->beatLen(note); }
+
 	// If we can play indefinitely, use the default beat note duration
 	if (static_cast<Sample::Loop>(m_loopModel.value()) != Sample::Loop::Off) { return 0; }
 
@@ -360,7 +369,7 @@ void AudioFileProcessor::setAudioFile(const QString& _audio_file, bool _rename)
 	if (!thumbnailCache) { return; }
 
 	// is current channel-name equal to previous-filename??
-	if( _rename &&
+	if( _rename && (!instrumentTrack()->instrument() || instrumentTrack()->instrument() == this) &&
 		( instrumentTrack()->name() ==
 			QFileInfo(m_sample.sampleFile()).fileName() ||
 				m_sample.sampleFile().isEmpty()))

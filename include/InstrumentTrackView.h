@@ -29,6 +29,11 @@
 
 #include "InstrumentTrack.h"
 
+namespace lmms
+{
+class MidiClip;
+}
+
 
 namespace lmms::gui
 {
@@ -50,6 +55,8 @@ public:
 	~InstrumentTrackView() override;
 
 	InstrumentTrackWindow * getInstrumentTrackWindow();
+	//! Opens the instrument window on the settings that @p clip plays with
+	void showClipSettings(lmms::MidiClip* clip);
 
 	InstrumentTrack * model()
 	{

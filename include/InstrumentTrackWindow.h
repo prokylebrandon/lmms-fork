@@ -26,6 +26,8 @@
 #define LMMS_GUI_INSTRUMENT_TRACK_WINDOW_H
 
 #include <QWidget>
+#include <QPointer>
+#include <memory>
 
 #include "InstrumentTrack.h"
 #include "ModelView.h"
@@ -34,6 +36,11 @@
 class QLabel;
 class QLineEdit;
 class QMdiSubWindow;
+
+namespace lmms
+{
+class MidiClip;
+}
 
 namespace lmms
 {
@@ -109,6 +116,8 @@ public slots:
 	void toggleVisibility( bool _on );
 	void updateName();
 	void updateInstrumentView();
+	//! Shows the settings @p clip plays with; nullptr shows the track's instrument
+	void showClipSettings(lmms::MidiClip* clip);
 
 
 protected:
@@ -156,6 +165,11 @@ private:
 	// tab-widget with all children
 	TabWidget * m_tabWidget;
 	PluginView * m_instrumentView;
+	//! Set while the plugin tab shows a clip's own settings
+	std::shared_ptr<Instrument> m_clipInstrument;
+	QPointer<QWidget> m_clipView;
+	QMetaObject::Connection m_clipChanged;
+	QMetaObject::Connection m_clipDestroyed;
 	InstrumentSoundShapingView * m_ssView;
 	InstrumentFunctionNoteStackingView* m_noteStackingView;
 	InstrumentFunctionArpeggioView* m_arpeggioView;

@@ -29,12 +29,15 @@
 #include "Clip.h"
 #include "Note.h"
 
+#include <memory>
+
 
 namespace lmms
 {
 
 
 class InstrumentTrack;
+class Instrument;
 
 namespace gui
 {
@@ -116,6 +119,13 @@ public:
 
 	bool empty();
 
+	//! The clip's own copy of the sample settings. Null while the clip follows the track.
+	Instrument* clipInstrument() const { return m_clipInstrument.get(); }
+	std::shared_ptr<Instrument> sharedClipInstrument() const { return m_clipInstrument; }
+	//! Gives the clip its own copy of the track's settings. Returns false if the instrument has none to copy.
+	bool makeClipInstrument();
+	void removeClipInstrument();
+
 
 	gui::ClipView * createView( gui::TrackView * _tv ) override;
 
@@ -159,6 +169,10 @@ private:
 	NoteVector m_notes;
 	int m_steps;
 
+	std::shared_ptr<Instrument> m_clipInstrument;
+	void setClipInstrument(std::shared_ptr<Instrument> instrument);
+	void restoreClipInstrument(const QDomElement& settings);
+
 	MidiClip * adjacentMidiClipByOffset(int offset) const;
 
 	friend class gui::MidiClipView;
@@ -168,6 +182,8 @@ signals:
 	void destroyedMidiClip( lmms::MidiClip* );
 	//! Emitted just before all notes are deleted, so views can drop pointers to them
 	void notesAboutToClear();
+	//! Emitted when the clip starts or stops having its own sample settings
+	void clipInstrumentChanged();
 } ;
 
 

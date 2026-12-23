@@ -85,6 +85,8 @@ protected slots:
 	void changeName();
 	void transposeSelection();
 	void clearNotesOutOfBounds();
+	void openClipSettings();
+	void useTrackSettings();
 
 
 protected:
@@ -118,6 +120,8 @@ private:
 	auto waveform() -> std::optional<ClipWaveform>;
 	void paintWaveform(QPainter& p, const ClipWaveform& wave, const QColor& color);
 	QPointer<Instrument> m_waveSource;
+	//! Opens the instrument window on whatever settings this clip plays with
+	void openSampleSettings();
 
 	bool isResizableBeforeStart() override { return false; }
 	

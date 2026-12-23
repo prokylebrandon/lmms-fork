@@ -800,6 +800,12 @@ bool InstrumentTrack::play( const TimePos & _start, const f_cnt_t _frames,
 
 			NotePlayHandle* notePlayHandle = NotePlayHandlePool.construct(this, _offset, noteFrames, *currentNote);
 			notePlayHandle->setPatternTrack(pattern_track);
+			// what the note takes over from its clip
+			NotePlayHandle::ClipPlayback playback;
+			playback.instrument = c->sharedClipInstrument();
+			notePlayHandle->setClipPlayback(std::move(playback));
+			// A step note gets its length from the sample, so ask again now that the clip's sample is known
+			if (c->clipInstrument() && noteFrames <= 0) { notePlayHandle->setFrames(0); }
 			// are we playing global song?
 			if( _clip_num < 0 )
 			{

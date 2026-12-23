@@ -131,6 +131,29 @@ void MidiClipView::setGhostInAutomationEditor()
 	aEditor->setFocus();
 }
 
+void MidiClipView::openClipSettings()
+{
+	if (!m_clip->clipInstrument())
+	{
+		m_clip->addJournalCheckPoint();
+		if (!m_clip->makeClipInstrument()) { return; }
+		Engine::getSong()->setModified();
+	}
+	openSampleSettings();
+}
+
+void MidiClipView::openSampleSettings()
+{
+	if (auto trackView = dynamic_cast<InstrumentTrackView*>(m_trackView)) { trackView->showClipSettings(m_clip); }
+}
+
+void MidiClipView::useTrackSettings()
+{
+	m_clip->addJournalCheckPoint();
+	m_clip->removeClipInstrument();
+	Engine::getSong()->setModified();
+}
+
 void MidiClipView::resetName() { m_clip->setName(""); }
 
 
@@ -225,6 +248,17 @@ void MidiClipView::constructContextMenu( QMenu * _cm )
 
 	_cm->insertSeparator(_cm->actions()[3]);
 	_cm->addSeparator();
+
+	const auto trackInstrument = m_clip->instrumentTrack()->instrument();
+	if (!fixedClips() && trackInstrument && trackInstrument->nodeName() == "audiofileprocessor")
+	{
+		_cm->addAction(tr("Sample settings for this clip only..."), this, &MidiClipView::openClipSettings);
+		if (m_clip->clipInstrument())
+		{
+			_cm->addAction(tr("Use the track's sample settings"), this, &MidiClipView::useTrackSettings);
+		}
+		_cm->addSeparator();
+	}
 
 	_cm->addAction( embed::getIconPixmap( "edit_erase" ),
 			tr( "Clear all notes" ), m_clip, SLOT(clear()));
@@ -495,7 +529,9 @@ void MidiClipView::mouseDoubleClickEvent(QMouseEvent *_me)
 		_me->ignore();
 		return;
 	}
-	if( m_clip->m_clipType == MidiClip::Type::MelodyClip || !fixedClips() )
+	// Like an audio clip: double-click opens the sound, the piano roll stays in the right-click menu
+	if (waveform()) { openSampleSettings(); }
+	else if( m_clip->m_clipType == MidiClip::Type::MelodyClip || !fixedClips() )
 	{
 		openInPianoRoll();
 	}
@@ -891,6 +927,16 @@ void MidiClipView::paintEvent( QPaintEvent * )
 		p.drawRect( 0, 0, rect().right(), rect().bottom() );
 	}
 
+	// a dot marks a clip that has its own sample settings
+	if (m_clip->clipInstrument())
+	{
+		p.setRenderHint(QPainter::Antialiasing);
+		p.setPen(Qt::black);
+		p.setBrush(QColor(255, 160, 0));
+		p.drawEllipse(width() - 11, height() - 11, 7, 7);
+		p.setBrush(Qt::NoBrush);
+	}
+
 	// draw the 'muted' pixmap only if the clip was manually muted
 	if( m_clip->isMuted() )
 	{
@@ -917,6 +963,7 @@ auto MidiClipView::waveform() -> std::optional<ClipWaveform>
 	if (!track->showsClipWaveform() || !track->instrument() || fixedClips()) { return std::nullopt; }
 
 	Instrument* source = track->instrument();
+	if (m_clip->clipInstrument() && source->nodeName() == "audiofileprocessor") { source = m_clip->clipInstrument(); }
 	if (source != m_waveSource)
 	{
 		if (m_waveSource) { disconnect(m_waveSource.data(), nullptr, this, nullptr); }

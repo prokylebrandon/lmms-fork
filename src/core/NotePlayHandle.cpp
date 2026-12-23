@@ -95,6 +95,7 @@ NotePlayHandle::NotePlayHandle( InstrumentTrack* instrumentTrack,
 		parent->m_hadChildren = true;
 
 		m_patternTrack = parent->m_patternTrack;
+		m_clipPlayback = parent->m_clipPlayback;
 
 		parent->setUsesBuffer( false );
 	}

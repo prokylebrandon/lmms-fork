@@ -26,10 +26,13 @@
 #include "MidiClip.h"
 
 #include <algorithm>
+#include <QCoreApplication>
 #include <QDomElement>
+#include <QThread>
 #include <qmessagebox.h>
 
 #include "GuiApplication.h"
+#include "Instrument.h"
 #include "InstrumentTrack.h"
 #include "MidiClipView.h"
 #include "PatternStore.h"
@@ -39,6 +42,46 @@
 
 namespace lmms
 {
+
+namespace
+{
+
+//! Writes an instrument's settings under @p parent. Automation and controller links stay with the track's knobs.
+QDomElement writeSampleSettings(Instrument* instrument, QDomDocument& doc, QDomElement& parent)
+{
+	auto settings = instrument->SerializingObject::saveState(doc, parent);
+	for (auto child = settings.firstChildElement(); !child.isNull();)
+	{
+		const auto next = child.nextSiblingElement();
+		if (child.tagName() == "connection") { settings.removeChild(child); }
+		else if (child.hasAttribute("value"))
+		{
+			const auto name = child.hasAttribute("nodename") ? child.attribute("nodename") : child.tagName();
+			settings.setAttribute(name, child.attribute("value"));
+			settings.removeChild(child);
+		}
+		child = next;
+	}
+	return settings;
+}
+
+std::shared_ptr<Instrument> createClipInstrument(InstrumentTrack* track, const QDomElement& settings)
+{
+	auto instrument = std::shared_ptr<Instrument>(
+		Instrument::instantiate(settings.tagName(), track, nullptr),
+		[](Instrument* object)
+		{
+			// The last user may be a note on an audio thread, which must not destroy a QObject itself
+			const auto app = QCoreApplication::instance();
+			if (app && QThread::currentThread() != app->thread()) { object->deleteLater(); }
+			else { delete object; }
+		});
+	if (!instrument || instrument->nodeName() != settings.tagName()) { return nullptr; }
+	instrument->restoreState(settings);
+	return instrument;
+}
+
+} // namespace
 
 MidiClip::MidiClip( InstrumentTrack * _instrument_track ) :
 	Clip( _instrument_track ),
@@ -68,6 +111,14 @@ MidiClip::MidiClip( const MidiClip& other ) :
 	}
 
 	init();
+	if (other.m_clipInstrument)
+	{
+		QDomDocument doc;
+		auto holder = doc.createElement("holder");
+		doc.appendChild(holder);
+		m_clipInstrument = createClipInstrument(m_instrumentTrack,
+			writeSampleSettings(other.m_clipInstrument.get(), doc, holder));
+	}
 }
 
 
@@ -462,6 +513,14 @@ void MidiClip::exportToXML(QDomDocument& doc, QDomElement& midiClipElement, bool
 			note->saveState(doc, midiClipElement);
 		}
 	}
+	// Marked as metadata so that the note loader, here and in older versions, skips it
+	if (m_clipInstrument && !onlySelectedNotes)
+	{
+		auto clipSettings = doc.createElement("clipsettings");
+		clipSettings.setAttribute("metadata", 1);
+		midiClipElement.appendChild(clipSettings);
+		writeSampleSettings(m_clipInstrument.get(), doc, clipSettings);
+	}
 }
 
 
@@ -494,6 +553,7 @@ void MidiClip::loadSettings( const QDomElement & _this )
 	}
 
 	clearNotes();
+	restoreClipInstrument(_this.firstChildElement("clipsettings").firstChildElement());
 
 	QDomNode node = _this.firstChild();
 	while( !node.isNull() )
@@ -531,6 +591,64 @@ void MidiClip::loadSettings( const QDomElement & _this )
 	setStartTimeOffset(_this.attribute("off").toInt());
 
 	emit dataChanged();
+}
+
+
+
+
+bool MidiClip::makeClipInstrument()
+{
+	if (m_clipInstrument) { return true; }
+	auto source = m_instrumentTrack->instrument();
+	if (!source || source->nodeName() != "audiofileprocessor") { return false; }
+
+	QDomDocument doc;
+	auto holder = doc.createElement("holder");
+	doc.appendChild(holder);
+	auto copy = createClipInstrument(m_instrumentTrack, writeSampleSettings(source, doc, holder));
+	if (!copy) { return false; }
+	setClipInstrument(std::move(copy));
+	return true;
+}
+
+
+
+
+void MidiClip::removeClipInstrument()
+{
+	if (m_clipInstrument) { setClipInstrument(nullptr); }
+}
+
+
+
+
+void MidiClip::setClipInstrument(std::shared_ptr<Instrument> instrument)
+{
+	m_instrumentTrack->lock();
+	m_clipInstrument.swap(instrument);
+	m_instrumentTrack->unlock();
+	emit clipInstrumentChanged();
+	emit dataChanged();
+}
+
+
+
+
+void MidiClip::restoreClipInstrument(const QDomElement& settings)
+{
+	if (settings.isNull())
+	{
+		removeClipInstrument();
+		return;
+	}
+	if (m_clipInstrument && m_clipInstrument->nodeName() == settings.tagName())
+	{
+		// Keep the instance, so an open settings window stays valid across undo
+		m_clipInstrument->restoreState(settings);
+		emit dataChanged();
+		return;
+	}
+	setClipInstrument(createClipInstrument(m_instrumentTrack, settings));
 }
 
 

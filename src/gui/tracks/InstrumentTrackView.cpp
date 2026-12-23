@@ -305,6 +305,17 @@ void InstrumentTrackView::onInstrumentChanged()
 
 
 
+void InstrumentTrackView::showClipSettings(MidiClip* clip)
+{
+	auto* itw = getInstrumentTrackWindow();
+	if (m_tlb->isChecked()) { itw->toggleVisibility(true); }
+	else { m_tlb->setChecked(true); } // runs toggleInstrumentWindow()
+	itw->showClipSettings(clip);
+}
+
+
+
+
 void InstrumentTrackView::toggleInstrumentWindow( bool _on )
 {
 	if (_on && ConfigManager::inst()->value("ui", "oneinstrumenttrackwindow").toInt())
@@ -316,6 +327,8 @@ void InstrumentTrackView::toggleInstrumentWindow( bool _on )
 	}
 
 	auto* itw = getInstrumentTrackWindow();
+	// Opening from the track button always shows the track's own settings
+	if (_on) { itw->showClipSettings(nullptr); }
 	const bool minimized = itw->isMinimized() || (itw->parentWidget() && itw->parentWidget()->isMinimized());
 	if (!_on && minimized)
 	{

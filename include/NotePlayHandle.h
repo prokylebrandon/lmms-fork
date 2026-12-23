@@ -34,12 +34,15 @@
 #include "Track.h"
 #include "MemoryPool.h"
 
+#include <memory>
+
 class QReadWriteLock;
 
 namespace lmms
 {
 
 class InstrumentTrack;
+class Instrument;
 class NotePlayHandle;
 
 using NotePlayHandleList = QList<NotePlayHandle*>;
@@ -266,6 +269,15 @@ public:
 		return m_songGlobalParentOffset;
 	}
 
+	//! What a note takes over from the Song Editor clip it belongs to
+	struct ClipPlayback
+	{
+		std::shared_ptr<Instrument> instrument; //!< The clip's own sample settings, null to follow the track
+	};
+
+	const ClipPlayback& clipPlayback() const { return m_clipPlayback; }
+	void setClipPlayback(ClipPlayback clipPlayback) { m_clipPlayback = std::move(clipPlayback); }
+
 	void setFrequencyUpdate()
 	{
 		m_frequencyNeedsUpdate = true;
@@ -333,6 +345,7 @@ private:
 
 	int m_midiChannel;
 	Origin m_origin;
+	ClipPlayback m_clipPlayback;
 
 	bool m_frequencyNeedsUpdate;				// used to update pitch
 } ;

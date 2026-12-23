@@ -52,6 +52,8 @@
 #include "InstrumentTuningView.h"
 #include "InstrumentSoundShapingView.h"
 #include "InstrumentTrack.h"
+#include "MidiClip.h"
+#include <QPushButton>
 #include "InstrumentTrackView.h"
 #include "Knob.h"
 #include "LcdSpinBox.h"
@@ -512,6 +514,44 @@ void InstrumentTrackWindow::textChanged( const QString& newName )
 {
 	m_track->setName( newName );
 	Engine::getSong()->setModified();
+}
+
+
+
+
+void InstrumentTrackWindow::showClipSettings(MidiClip* clip)
+{
+	disconnect(m_clipChanged);
+	disconnect(m_clipDestroyed);
+
+	const auto own = clip ? clip->sharedClipInstrument() : nullptr;
+	if (!own)
+	{
+		if (m_clipView) { updateInstrumentView(); }
+		m_clipInstrument.reset();
+		return;
+	}
+
+	delete m_instrumentView;
+	m_clipInstrument = own;
+	m_instrumentView = own->createView(m_tabWidget);
+	m_tabWidget->addTab(m_instrumentView, tr("Plugin"), "plugin_tab", 0);
+	m_tabWidget->setActiveTab(0);
+	adjustTabSize(m_instrumentView);
+	m_clipView = m_instrumentView;
+
+	auto banner = new QPushButton(tr("This clip only - back to track"), m_instrumentView);
+	banner->setStyleSheet("background: #b86e00; color: white; border: none; padding: 0px;");
+	banner->setGeometry(0, 0, INSTRUMENT_WIDTH, 18);
+	banner->setCursor(Qt::PointingHandCursor);
+	banner->show();
+	m_instrumentView->show();
+
+	// Queued: going back deletes the view, which must not happen inside its own button's signal
+	const auto back = [this] { showClipSettings(nullptr); };
+	connect(banner, &QPushButton::clicked, this, back, Qt::QueuedConnection);
+	m_clipChanged = connect(clip, &MidiClip::clipInstrumentChanged, this, back, Qt::QueuedConnection);
+	m_clipDestroyed = connect(clip, &Clip::destroyedClip, this, back, Qt::QueuedConnection);
 }
 
 
