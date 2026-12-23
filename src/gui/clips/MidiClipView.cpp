@@ -36,6 +36,7 @@
 #include <QInputDialog>
 #include <QMenu>
 #include <QPainter>
+#include <QToolTip>
 #include <set>
 
 #include "AutomationEditor.h"
@@ -468,6 +469,19 @@ void MidiClipView::mousePressEvent( QMouseEvent * _me )
 {
 	const auto pos = position(_me);
 
+	if (_me->button() == Qt::LeftButton && _me->modifiers() == Qt::NoModifier
+		&& !m_trackView->trackContainerView()->knifeMode())
+	{
+		m_handle = handleAt(pos);
+		if (m_handle != Handle::None)
+		{
+			m_clip->addJournalCheckPoint();
+			m_handleStartY = pos.y();
+			m_handleStartGain = m_clip->clipGain();
+			return;
+		}
+	}
+
 	bool displayPattern = fixedClips() || (pixelsPerBar() >= 96 && m_legacySEPattern);
 	if (_me->button() == Qt::LeftButton && m_clip->m_clipType == MidiClip::Type::BeatClip && displayPattern
 		&& pos.y() > BeatStepButtonOffset && pos.y() < BeatStepButtonOffset + m_stepBtnOff.height())
@@ -527,6 +541,15 @@ void MidiClipView::mouseDoubleClickEvent(QMouseEvent *_me)
 	if( _me->button() != Qt::LeftButton )
 	{
 		_me->ignore();
+		return;
+	}
+	if (const auto handle = handleAt(position(_me)); handle != Handle::None)
+	{
+		m_clip->addJournalCheckPoint();
+		if (handle == Handle::Volume) { m_clip->setClipGain(1.f); }
+		else if (handle == Handle::FadeIn) { m_clip->setFadeTicks(0, m_clip->fadeOutTicks()); }
+		else { m_clip->setFadeTicks(m_clip->fadeInTicks(), 0); }
+		Engine::getSong()->setModified();
 		return;
 	}
 	// Like an audio clip: double-click opens the sound, the piano roll stays in the right-click menu
@@ -771,6 +794,7 @@ void MidiClipView::paintEvent( QPaintEvent * )
 	{
 		paintWaveform(p, *wave, muted ? getMutedNoteFillColor().lighter(200)
 			: (c.lightness() > 175 ? getNoteFillColor().darker(400) : getNoteFillColor()));
+		paintClipLevels(p);
 	}
 	// Melody clip and Beat clip (on Song Editor) paint event
 	else if
@@ -1000,12 +1024,13 @@ void MidiClipView::paintWaveform(QPainter& p, const ClipWaveform& wave, const QC
 		double noteTicks = isStep ? passTicks : static_cast<double>(static_cast<int>(note->length()));
 		if (start + noteTicks <= -offset) { continue; }
 		// A clip that starts part-way through a note plays the sample from its start again
-		if (start < -offset)
+		if (start < -offset && !m_clip->keepsSamplePosition())
 		{
 			noteTicks -= -offset - start;
 			start = -offset;
 		}
 		if (wave.loopMode == 0) { noteTicks = std::min(noteTicks, passTicks); }
+		if (start + noteTicks <= -offset) { continue; }
 
 		const double left = BORDER_WIDTH + (start + offset) * pxPerTick;
 		const double right = std::min(left + noteTicks * pxPerTick, static_cast<double>(width()));
@@ -1050,7 +1075,7 @@ void MidiClipView::paintWaveform(QPainter& p, const ClipWaveform& wave, const QC
 					.rect = QRectF(segmentLeft, top, segmentRight - segmentLeft, areaHeight),
 					.sampleStart = std::clamp(from + (to - from) * (segmentLeft - x) / segmentPx, 0.0, 1.0),
 					.sampleEnd = std::clamp(from + (to - from) * (segmentRight - x) / segmentPx, 0.0, 1.0),
-					.amplification = wave.amplification,
+					.amplification = wave.amplification * m_clip->clipGain(),
 					.reversed = backwards != wave.reversed
 				};
 				SampleThumbnailRenderer::visualize(param, p);
@@ -1070,6 +1095,154 @@ void MidiClipView::paintWaveform(QPainter& p, const ClipWaveform& wave, const QC
 	}
 
 	p.restore();
+}
+
+
+
+
+QRect MidiClipView::handleRect(Handle handle) const
+{
+	constexpr int size = 9;
+	const double pxPerTick = (width() - BORDER_WIDTH) / static_cast<double>(std::max(1, static_cast<int>(m_clip->length())));
+
+	int x = (width() - size) / 2;
+	if (handle == Handle::FadeIn) { x = BORDER_WIDTH + static_cast<int>(m_clip->fadeInTicks() * pxPerTick); }
+	if (handle == Handle::FadeOut) { x = width() - size - static_cast<int>(m_clip->fadeOutTicks() * pxPerTick); }
+	x = std::clamp(x, 0, std::max(0, width() - size));
+
+	return QRect(x, handle == Handle::Volume ? height() - size - 1 : 1, size, size);
+}
+
+
+
+
+MidiClipView::Handle MidiClipView::handleAt(const QPoint& pos)
+{
+	// too narrow a clip would have no room left for moving it
+	if (width() < 40 || !waveform()) { return Handle::None; }
+	for (const auto handle : {Handle::FadeIn, Handle::FadeOut, Handle::Volume})
+	{
+		if (handleRect(handle).contains(pos)) { return handle; }
+	}
+	return Handle::None;
+}
+
+
+
+
+void MidiClipView::dragHandle(const QPoint& pos)
+{
+	const int length = std::max(1, static_cast<int>(m_clip->length()));
+	const double ticksPerPx = length / static_cast<double>(std::max(1, width() - BORDER_WIDTH));
+	QString text;
+
+	if (m_handle == Handle::Volume)
+	{
+		float gain = m_handleStartGain + static_cast<float>(m_handleStartY - pos.y()) / 50.f;
+		if (std::abs(gain - 1.f) < 0.04f) { gain = 1.f; }
+		m_clip->setClipGain(gain);
+		text = tr("Clip volume: %1%").arg(std::lround(m_clip->clipGain() * 100.f));
+	}
+	else
+	{
+		const bool fadingIn = m_handle == Handle::FadeIn;
+		const int other = fadingIn ? m_clip->fadeOutTicks() : m_clip->fadeInTicks();
+		const int px = fadingIn ? pos.x() - BORDER_WIDTH : width() - pos.x();
+		const int ticks = std::clamp(static_cast<int>(px * ticksPerPx), 0, std::max(0, length - other));
+		if (fadingIn) { m_clip->setFadeTicks(ticks, other); }
+		else { m_clip->setFadeTicks(other, ticks); }
+		const auto bars = QString::number(ticks / static_cast<double>(TimePos::ticksPerBar()), 'f', 2);
+		text = fadingIn ? tr("Fade in: %1 bars").arg(bars) : tr("Fade out: %1 bars").arg(bars);
+	}
+
+	QToolTip::showText(mapToGlobal(pos), text, this);
+}
+
+
+
+
+void MidiClipView::paintClipLevels(QPainter& p)
+{
+	const double pxPerTick = (width() - BORDER_WIDTH) / static_cast<double>(std::max(1, static_cast<int>(m_clip->length())));
+
+	p.save();
+	p.setRenderHint(QPainter::Antialiasing);
+	p.setPen(QColor(255, 255, 255));
+	if (m_clip->fadeInTicks() > 0)
+	{
+		p.drawLine(QPointF(BORDER_WIDTH, height() - 1), QPointF(BORDER_WIDTH + m_clip->fadeInTicks() * pxPerTick, 1));
+	}
+	if (m_clip->fadeOutTicks() > 0)
+	{
+		p.drawLine(QPointF(width() - m_clip->fadeOutTicks() * pxPerTick, 1), QPointF(width(), height() - 1));
+	}
+	if (width() >= 40)
+	{
+		p.setPen(Qt::black);
+		p.setBrush(QColor(255, 255, 255, 190));
+		for (const auto handle : {Handle::FadeIn, Handle::FadeOut, Handle::Volume})
+		{
+			p.drawRect(handleRect(handle).adjusted(1, 1, -2, -2));
+		}
+	}
+	p.restore();
+}
+
+
+
+
+void MidiClipView::mouseMoveEvent(QMouseEvent* me)
+{
+	const auto pos = position(me);
+	if (m_handle != Handle::None)
+	{
+		dragHandle(pos);
+		return;
+	}
+	ClipView::mouseMoveEvent(me);
+
+	if (me->buttons() == Qt::NoButton && !m_trackView->trackContainerView()->knifeMode())
+	{
+		const auto handle = handleAt(pos);
+		if (handle != Handle::None) { setCursor(handle == Handle::Volume ? Qt::SizeVerCursor : Qt::SizeHorCursor); }
+	}
+}
+
+
+
+
+void MidiClipView::mouseReleaseEvent(QMouseEvent* me)
+{
+	if (m_handle != Handle::None)
+	{
+		m_handle = Handle::None;
+		QToolTip::hideText();
+		Engine::getSong()->setModified();
+		return;
+	}
+	ClipView::mouseReleaseEvent(me);
+}
+
+
+
+
+void MidiClipView::aboutToTrimStart()
+{
+	// Only clips shown as audio are trimmed like audio; others keep restarting the sample
+	if (waveform()) { m_clip->setKeepsSamplePosition(true); }
+}
+
+
+
+
+void MidiClipView::clipWasSplit(Clip* rightPart)
+{
+	auto right = dynamic_cast<MidiClip*>(rightPart);
+	if (!right) { return; }
+	if (waveform()) { right->setKeepsSamplePosition(true); }
+	// the fade in stays with the left part, the fade out with the right
+	right->setFadeTicks(0, std::min(right->fadeOutTicks(), static_cast<int>(right->length())));
+	m_clip->setFadeTicks(std::min(m_clip->fadeInTicks(), static_cast<int>(m_clip->length())), 0);
 }
 
 

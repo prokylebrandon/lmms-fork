@@ -29,6 +29,7 @@
 #include "Clip.h"
 #include "Note.h"
 
+#include <algorithm>
 #include <memory>
 
 
@@ -126,6 +127,25 @@ public:
 	bool makeClipInstrument();
 	void removeClipInstrument();
 
+	//! Volume of this clip only, 1 is unchanged
+	float clipGain() const { return m_clipGain; }
+	void setClipGain(float gain)
+	{
+		m_clipGain = std::clamp(gain, 0.f, 2.f);
+		emit dataChanged();
+	}
+	int fadeInTicks() const { return m_fadeInTicks; }
+	int fadeOutTicks() const { return m_fadeOutTicks; }
+	void setFadeTicks(int fadeIn, int fadeOut)
+	{
+		m_fadeInTicks = std::max(0, fadeIn);
+		m_fadeOutTicks = std::max(0, fadeOut);
+		emit dataChanged();
+	}
+	//! Whether a note cut off by the clip's start carries on there instead of starting over
+	bool keepsSamplePosition() const { return m_keepsSamplePosition; }
+	void setKeepsSamplePosition(bool keeps) { m_keepsSamplePosition = keeps; }
+
 
 	gui::ClipView * createView( gui::TrackView * _tv ) override;
 
@@ -170,6 +190,10 @@ private:
 	int m_steps;
 
 	std::shared_ptr<Instrument> m_clipInstrument;
+	float m_clipGain = 1.f;
+	int m_fadeInTicks = 0;
+	int m_fadeOutTicks = 0;
+	bool m_keepsSamplePosition = false;
 	void setClipInstrument(std::shared_ptr<Instrument> instrument);
 	void restoreClipInstrument(const QDomElement& settings);
 

@@ -803,6 +803,15 @@ bool InstrumentTrack::play( const TimePos & _start, const f_cnt_t _frames,
 			// what the note takes over from its clip
 			NotePlayHandle::ClipPlayback playback;
 			playback.instrument = c->sharedClipInstrument();
+			playback.tick = static_cast<int>(cur_start) + static_cast<int>(c->startTimeOffset());
+			playback.length = static_cast<int>(c->length());
+			playback.fadeIn = c->fadeInTicks();
+			playback.fadeOut = c->fadeOutTicks();
+			playback.gain = c->clipGain();
+			if (c->keepsSamplePosition())
+			{
+				playback.skipTicks = std::max(0, static_cast<int>(cur_start) - static_cast<int>(currentNote->pos()));
+			}
 			notePlayHandle->setClipPlayback(std::move(playback));
 			// A step note gets its length from the sample, so ask again now that the clip's sample is known
 			if (c->clipInstrument() && noteFrames <= 0) { notePlayHandle->setFrames(0); }

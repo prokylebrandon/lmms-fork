@@ -95,6 +95,8 @@ protected:
 	void mouseDoubleClickEvent( QMouseEvent * _me ) override;
 	void paintEvent( QPaintEvent * pe ) override;
 	void wheelEvent( QWheelEvent * _we ) override;
+	void mouseMoveEvent(QMouseEvent* me) override;
+	void mouseReleaseEvent(QMouseEvent* me) override;
 
 
 private:
@@ -123,7 +125,20 @@ private:
 	//! Opens the instrument window on whatever settings this clip plays with
 	void openSampleSettings();
 
+	//! Draggable squares on a waveform clip
+	enum class Handle { None, FadeIn, FadeOut, Volume };
+	QRect handleRect(Handle handle) const;
+	Handle handleAt(const QPoint& pos);
+	void dragHandle(const QPoint& pos);
+	void paintClipLevels(QPainter& p);
+	Handle m_handle = Handle::None;
+	int m_handleStartY = 0;
+	float m_handleStartGain = 1.f;
+
 	bool isResizableBeforeStart() override { return false; }
+	bool cutsLikeAudio() override { return waveform().has_value(); }
+	void aboutToTrimStart() override;
+	void clipWasSplit(Clip* rightPart) override;
 	
 	bool destructiveSplitClip(const TimePos pos) override;
 } ;

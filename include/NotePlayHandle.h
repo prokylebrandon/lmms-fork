@@ -273,6 +273,12 @@ public:
 	struct ClipPlayback
 	{
 		std::shared_ptr<Instrument> instrument; //!< The clip's own sample settings, null to follow the track
+		double tick = 0.0;      //!< Position of the next frame, in ticks from the start of the clip
+		double length = 0.0;    //!< Clip length in ticks
+		double fadeIn = 0.0;    //!< Fade lengths in ticks
+		double fadeOut = 0.0;
+		double skipTicks = 0.0; //!< How far into its sound the note starts
+		float gain = 1.f;
 	};
 
 	const ClipPlayback& clipPlayback() const { return m_clipPlayback; }
@@ -306,6 +312,7 @@ private:
 	} ;
 
 	void updateFrequency();
+	void applyClipLevels(SampleFrame* buffer, f_cnt_t frames);
 	void doNoteOff(const f_cnt_t offset);
 
 	InstrumentTrack* m_instrumentTrack;		// needed for calling

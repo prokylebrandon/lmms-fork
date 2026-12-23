@@ -111,6 +111,10 @@ MidiClip::MidiClip( const MidiClip& other ) :
 	}
 
 	init();
+	m_clipGain = other.m_clipGain;
+	m_fadeInTicks = other.m_fadeInTicks;
+	m_fadeOutTicks = other.m_fadeOutTicks;
+	m_keepsSamplePosition = other.m_keepsSamplePosition;
 	if (other.m_clipInstrument)
 	{
 		QDomDocument doc;
@@ -502,6 +506,10 @@ void MidiClip::exportToXML(QDomDocument& doc, QDomElement& midiClipElement, bool
 		midiClipElement.setAttribute("pos", startPosition());
 	}
 	midiClipElement.setAttribute("muted", isMuted());
+	if (m_clipGain != 1.f) { midiClipElement.setAttribute("gain", static_cast<double>(m_clipGain)); }
+	if (m_fadeInTicks > 0) { midiClipElement.setAttribute("fadein", m_fadeInTicks); }
+	if (m_fadeOutTicks > 0) { midiClipElement.setAttribute("fadeout", m_fadeOutTicks); }
+	if (m_keepsSamplePosition) { midiClipElement.setAttribute("keepsample", 1); }
 	midiClipElement.setAttribute("steps", m_steps);
 	midiClipElement.setAttribute("len", length());
 
@@ -569,6 +577,10 @@ void MidiClip::loadSettings( const QDomElement & _this )
         }
 
 	m_steps = _this.attribute( "steps" ).toInt();
+	m_clipGain = std::clamp(_this.attribute("gain", "1").toFloat(), 0.f, 2.f);
+	m_fadeInTicks = std::max(0, _this.attribute("fadein").toInt());
+	m_fadeOutTicks = std::max(0, _this.attribute("fadeout").toInt());
+	m_keepsSamplePosition = _this.attribute("keepsample").toInt() != 0;
 	if( m_steps == 0 )
 	{
 		m_steps = TimePos::stepsPerBar();

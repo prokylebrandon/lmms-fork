@@ -96,6 +96,8 @@ NotePlayHandle::NotePlayHandle( InstrumentTrack* instrumentTrack,
 
 		m_patternTrack = parent->m_patternTrack;
 		m_clipPlayback = parent->m_clipPlayback;
+		// Arpeggio notes that start later must not skip into the sound
+		if (parent->totalFramesPlayed() > 0) { m_clipPlayback.skipTicks = 0.0; }
 
 		parent->setUsesBuffer( false );
 	}
@@ -171,6 +173,35 @@ void NotePlayHandle::setVolume( volume_t _volume )
 void NotePlayHandle::setPanning( panning_t panning )
 {
 	Note::setPanning( panning );
+}
+
+
+
+
+void NotePlayHandle::applyClipLevels(SampleFrame* buffer, f_cnt_t frames)
+{
+	auto& clip = m_clipPlayback;
+	if (clip.gain == 1.f && clip.fadeIn <= 0.0 && clip.fadeOut <= 0.0) { return; }
+
+	const double ticksPerFrame = 1.0 / Engine::framesPerTick();
+	// The master note of a chord has no audio of its own, but its position still advances
+	if (buffer)
+	{
+		const auto first = noteOffset();
+		for (f_cnt_t frame = 0; frame < frames; ++frame)
+		{
+			const double tick = clip.tick + frame * ticksPerFrame;
+			double level = clip.gain;
+			if (clip.fadeIn > 0.0 && tick < clip.fadeIn) { level *= std::max(0.0, tick) / clip.fadeIn; }
+			if (clip.fadeOut > 0.0 && tick > clip.length - clip.fadeOut)
+			{
+				level *= std::max(0.0, clip.length - tick) / clip.fadeOut;
+			}
+			buffer[first + frame][0] *= static_cast<float>(level);
+			buffer[first + frame][1] *= static_cast<float>(level);
+		}
+	}
+	clip.tick += frames * ticksPerFrame;
 }
 
 
@@ -265,6 +296,7 @@ void NotePlayHandle::play( SampleFrame* _working_buffer )
 		// play note!
 		m_instrumentTrack->playNote( this, _working_buffer );
 	}
+	applyClipLevels(_working_buffer, framesThisPeriod);
 
 	if( m_released && (!instrumentTrack()->isSustainPedalPressed() ||
 		m_releaseStarted) )

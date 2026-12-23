@@ -112,6 +112,38 @@ AudioFileProcessor::AudioFileProcessor( InstrumentTrack * _instrument_track ) :
 
 
 
+namespace
+{
+
+//! Puts a new note's read position where it would be had it been playing for @p outputFrames
+void skipIntoSample(Sample::PlaybackState& state, const Sample& sample, Sample::Loop loop,
+	double outputFrames, float noteFrequency)
+{
+	// source frames read for every output frame, matching Sample::play()
+	const double step = static_cast<double>(sample.sampleRate()) / Engine::audioEngine()->outputSampleRate()
+		* noteFrequency / sample.frequency();
+	long long frame = std::max(state.frameIndex(), sample.startFrame()) + static_cast<long long>(outputFrames * step);
+
+	const long long loopStart = sample.loopStartFrame();
+	const long long loopEnd = sample.loopEndFrame();
+	const long long loopSize = loopEnd - loopStart;
+	if (loop != Sample::Loop::Off && loopSize > 0 && frame >= loopEnd)
+	{
+		const long long period = loop == Sample::Loop::PingPong ? 2 * loopSize : loopSize;
+		const long long phase = (frame - loopStart) % period;
+		if (phase >= loopSize)
+		{
+			state.setBackwards(true);
+			frame = loopEnd - 1 - (phase - loopSize);
+		}
+		else { frame = loopStart + phase; }
+	}
+	// At the end of a sample that does not loop, playback stays silent
+	state.setFrameIndex(static_cast<int>(std::min<long long>(frame, sample.endFrame())));
+}
+
+} // namespace
+
 void AudioFileProcessor::playNote( NotePlayHandle * _n,
 						SampleFrame* _working_buffer )
 {
@@ -162,6 +194,12 @@ void AudioFileProcessor::playNote( NotePlayHandle * _n,
 		_n->m_pluginData = new Sample::PlaybackState(interpolationMode);
 		static_cast<Sample::PlaybackState*>(_n->m_pluginData)->setFrameIndex(m_nextPlayStartPoint);
 		static_cast<Sample::PlaybackState*>(_n->m_pluginData)->setBackwards(m_nextPlayBackwards);
+		if (_n->clipPlayback().skipTicks > 0.0)
+		{
+			skipIntoSample(*static_cast<Sample::PlaybackState*>(_n->m_pluginData), m_sample,
+				static_cast<Sample::Loop>(m_loopModel.value()),
+				_n->clipPlayback().skipTicks * Engine::framesPerTick(), _n->frequency());
+		}
 
 // debug code
 /*		qDebug( "frames %d", m_sample->frames() );

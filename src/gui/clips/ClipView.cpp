@@ -788,6 +788,7 @@ void ClipView::mouseMoveEvent( QMouseEvent * me )
 			int newLength = m_clip->length() + positionOffset;
 			if (newLength >= 1 && positionOffset != 0)
 			{
+				if (positionOffset < 0) { aboutToTrimStart(); }
 				m_clip->movePosition(t);
 				m_clip->changeLength(newLength);
 				if (pClip)
@@ -854,7 +855,7 @@ void ClipView::mouseReleaseEvent( QMouseEvent * me )
 	{
 		const float ppb = m_trackView->trackContainerView()->pixelsPerBar();
 		const TimePos relPos = position(me).x() * TimePos::ticksPerBar() / ppb;
-		if (me->modifiers() & Qt::ShiftModifier)
+		if ((me->modifiers() & Qt::ShiftModifier) && !cutsLikeAudio())
 		{
 			destructiveSplitClip(unquantizedModHeld(me) ? relPos : quantizeSplitPos(relPos));
 		}
@@ -1260,6 +1261,7 @@ bool ClipView::splitClip(const TimePos pos)
 	rightClip->changeLength(m_initialClipEnd - splitPos);
 	rightClip->setStartTimeOffset(m_clip->startTimeOffset() - m_clip->length());
 	rightClip->setAutoResize(false);
+	clipWasSplit(rightClip);
 
 	m_clip->getTrack()->restoreJournallingState();
 	return true;

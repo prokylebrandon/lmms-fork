@@ -349,6 +349,13 @@ private:
 	//! @returns Whether the user can left-resize this clip so that the start of the clip bounds is before the start of the clip content.
 	virtual bool isResizableBeforeStart() { return true; };
 
+	//! Whether cutting this clip should behave like cutting audio, even with Shift held
+	virtual bool cutsLikeAudio() { return false; }
+	//! Called when dragging the left edge is about to move the start forward
+	virtual void aboutToTrimStart() {}
+	//! Called after a cut. This clip is the left part.
+	virtual void clipWasSplit(Clip* /*rightPart*/) {}
+
 	
 	//! @brief Split this Clip into two clips
 	//! @param pos the position of the split, relative to the start of the clip
