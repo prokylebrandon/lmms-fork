@@ -119,6 +119,22 @@ ArticulateDialog::ArticulateDialog(MidiClip* clip, const NoteVector& selected, i
 	m_trimBox = new QCheckBox(tr("Also shorten notes that run past the next note"));
 	legatoForm->addRow(m_trimBox);
 
+	m_fitBox = new QGroupBox(tr("Fit to tempo: re-space notes onto the beat"));
+	m_fitBox->setCheckable(true);
+	m_fitBox->setChecked(false);
+	m_fitBox->setToolTip(tr("For loosely played or converted notes. Gaps are rounded to halves of the chosen value, "
+		"so triplets are not kept."));
+	auto fitForm = new QFormLayout(m_fitBox);
+
+	m_fitCombo = new QComboBox();
+	for (const int division : {2, 4, 8, 16}) { addLength(m_fitCombo, division); }
+	m_fitCombo->setCurrentIndex(m_fitCombo->findData(DefaultTicksPerBar / 4));
+	fitForm->addRow(tr("Usual gap becomes:"), m_fitCombo);
+
+	m_fitLabel = new QLabel();
+	m_fitLabel->setWordWrap(true);
+	fitForm->addRow(m_fitLabel);
+
 	m_timingBox = new QGroupBox(tr("Tighten note starts"));
 	m_timingBox->setCheckable(true);
 	m_timingBox->setChecked(false);
@@ -173,6 +189,7 @@ ArticulateDialog::ArticulateDialog(MidiClip* clip, const NoteVector& selected, i
 
 	auto mainLayout = new QVBoxLayout(this);
 	mainLayout->addWidget(m_legatoBox);
+	mainLayout->addWidget(m_fitBox);
 	mainLayout->addWidget(m_timingBox);
 	mainLayout->addLayout(commonForm);
 	mainLayout->addWidget(m_allNotesBox);
@@ -189,6 +206,18 @@ ArticulateDialog::ArticulateDialog(MidiClip* clip, const NoteVector& selected, i
 		connect(box, &QCheckBox::toggled, this, [this]() { refresh(); });
 	}
 	connect(m_maxGapCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, [this]() { refresh(); });
+	connect(m_fitBox, &QGroupBox::toggled, this, [this](bool on)
+	{
+		// loosely played chords need a wider spread, or their notes would be pulled apart
+		if (on)
+		{
+			m_spreadBeforeFit = m_chordSpin->value();
+			m_chordSpin->setValue(std::max(m_spreadBeforeFit, DefaultTicksPerBar / 32));
+		}
+		else { m_chordSpin->setValue(m_spreadBeforeFit); }
+		refresh();
+	});
+	connect(m_fitCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, [this]() { refresh(); });
 	connect(m_gridCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, [this]()
 	{
 		m_windowSpin->setValue(std::max(1, m_gridCombo->currentData().toInt() / 4));
@@ -260,6 +289,86 @@ void ArticulateDialog::tightenStarts(const std::vector<std::size_t>& order, std:
 }
 
 
+std::vector<std::size_t> ArticulateDialog::playingOrder() const
+{
+	std::vector<std::size_t> order;
+	for (std::size_t i = 0; i < m_entries.size(); ++i)
+	{
+		if (m_allNotesBox->isChecked() || m_entries[i].selected) { order.push_back(i); }
+	}
+	std::stable_sort(order.begin(), order.end(), [this](std::size_t a, std::size_t b)
+		{ return m_entries[a].original.pos() < m_entries[b].original.pos(); });
+	return order;
+}
+
+
+//! The median gap, averaged with the gaps close to it
+double ArticulateDialog::usualGap(const std::vector<std::size_t>& order) const
+{
+	const int spread = m_chordSpin->value();
+	std::vector<int> gaps;
+	int chordStart = -1;
+	for (const auto i : order)
+	{
+		const int pos = m_entries[i].original.pos().getTicks();
+		if (chordStart >= 0 && pos - chordStart <= spread) { continue; }
+		if (chordStart >= 0) { gaps.push_back(pos - chordStart); }
+		chordStart = pos;
+	}
+	if (gaps.empty()) { return 0; }
+
+	std::sort(gaps.begin(), gaps.end());
+	const int median = gaps[gaps.size() / 2];
+	double sum = 0;
+	int count = 0;
+	for (const int gap : gaps)
+	{
+		if (std::abs(gap - median) * 4 > median) { continue; }
+		sum += gap;
+		++count;
+	}
+	return sum / count;
+}
+
+
+//! Rounds each gap between chords to halves of the chosen value, scaling note lengths to match.
+//! Gaps are rounded one by one, so uneven playing does not add up to notes drifting off the beat.
+void ArticulateDialog::fitToTempo(const std::vector<std::size_t>& order, std::vector<Timing>& result) const
+{
+	const double gap = usualGap(order);
+	if (gap <= 0) { return; }
+
+	const int target = m_fitCombo->currentData().toInt();
+	const int step = target / 2;
+	const double scale = target / gap;
+	const int spread = m_chordSpin->value();
+
+	int pos = nearestLine(result[order.front()].pos, target);
+	for (std::size_t first = 0; first < order.size();)
+	{
+		const int start = m_entries[order[first]].original.pos().getTicks();
+		std::size_t end = first + 1;
+		while (end < order.size() && m_entries[order[end]].original.pos().getTicks() - start <= spread) { ++end; }
+
+		const bool last = end == order.size();
+		const int next = last ? 0 : static_cast<int>(m_entries[order[end]].original.pos().getTicks());
+		const int advance = last ? 0 : std::max(1, static_cast<int>(std::lround((next - start) * 2 / gap))) * step;
+
+		for (std::size_t i = first; i < end; ++i)
+		{
+			auto& timing = result[order[i]];
+			// a note that ended before the next chord must still do so
+			const bool endedBeforeNext = !last && timing.pos + timing.length <= next;
+			timing.length = std::max(1, static_cast<int>(std::lround(timing.length * scale)));
+			if (endedBeforeNext) { timing.length = std::min(timing.length, advance); }
+			timing.pos = pos;
+		}
+		pos += advance;
+		first = end;
+	}
+}
+
+
 std::vector<ArticulateDialog::Timing> ArticulateDialog::articulate() const
 {
 	std::vector<Timing> result;
@@ -270,16 +379,11 @@ std::vector<ArticulateDialog::Timing> ArticulateDialog::articulate() const
 			static_cast<int>(entry.original.length().getTicks())});
 	}
 
-	// the notes to work on, in playing order
-	std::vector<std::size_t> order;
-	for (std::size_t i = 0; i < m_entries.size(); ++i)
-	{
-		if (m_allNotesBox->isChecked() || m_entries[i].selected) { order.push_back(i); }
-	}
-	std::stable_sort(order.begin(), order.end(),
-		[&result](std::size_t a, std::size_t b) { return result[a].pos < result[b].pos; });
+	const auto order = playingOrder();
+	const bool fit = m_fitBox->isChecked();
 
-	if (m_timingBox->isChecked())
+	if (fit) { fitToTempo(order, result); }
+	else if (m_timingBox->isChecked())
 	{
 		tightenStarts(order, result);
 
@@ -303,16 +407,29 @@ std::vector<ArticulateDialog::Timing> ArticulateDialog::articulate() const
 		}
 	}
 
-	if (!m_legatoBox->isChecked()) { return result; }
-
-	const int maxGap = m_maxGapCombo->currentData().toInt();
-	const int spread = m_chordSpin->value();
 	// every start of every key, to stop notes running into ones outside the selection
 	std::map<int, std::set<int>> keyStarts;
 	for (std::size_t i = 0; i < m_entries.size(); ++i)
 	{
 		keyStarts[m_entries[i].original.key()].insert(result[i].pos);
 	}
+
+	if (fit)
+	{
+		// re-spaced notes must not run into the next note of the same key
+		for (const auto i : order)
+		{
+			const auto& positions = keyStarts[m_entries[i].original.key()];
+			const auto later = positions.upper_bound(result[i].pos);
+			if (later != positions.end()) { result[i].length = std::min(result[i].length, *later - result[i].pos); }
+		}
+	}
+
+	if (!m_legatoBox->isChecked()) { return result; }
+
+	const int maxGap = m_maxGapCombo->currentData().toInt();
+	// fitted chords share one start exactly, and may be as close as the chord spread
+	const int spread = fit ? 0 : m_chordSpin->value();
 
 	for (std::size_t first = 0; first < order.size();)
 	{
@@ -383,6 +500,20 @@ void ArticulateDialog::refresh()
 		}
 	}
 	m_summary->setText(tr("Notes changed: %1").arg(changed));
+
+	const bool fit = m_fitBox->isChecked();
+	m_timingBox->setEnabled(!fit);
+
+	const double gap = usualGap(playingOrder());
+	if (!fit) { m_fitLabel->clear(); }
+	else if (gap <= 0) { m_fitLabel->setText(tr("Needs at least two notes or chords.")); }
+	else
+	{
+		const double tempo = Engine::getSong()->getTempo() * m_fitCombo->currentData().toInt() / gap;
+		m_fitLabel->setText(tr("Usual gap now: %1 ticks. To keep the same speed, set the tempo to about %2 BPM.")
+			.arg(std::lround(gap)).arg(std::lround(tempo)));
+	}
+	m_fitLabel->setVisible(fit);
 
 	showState(m_previewBox->isChecked());
 }

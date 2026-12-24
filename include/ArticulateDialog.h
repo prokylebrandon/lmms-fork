@@ -26,7 +26,8 @@ namespace gui
 {
 
 //! Extends notes up to the next note and optionally tightens their starts to a grid, leaving pitch,
-//! order and off-grid rhythms alone. The result is previewed live in the clip. "Apply" stores one undo
+//! order and off-grid rhythms alone. "Fit to tempo" instead re-spaces loosely timed notes so that their
+//! usual gap becomes a chosen note value. The result is previewed live in the clip. "Apply" stores one undo
 //! checkpoint and "Cancel" restores the original notes.
 class ArticulateDialog : public QDialog
 {
@@ -49,10 +50,16 @@ private:
 		int length;
 	};
 
+	//! the notes to work on, as indices into m_entries, in playing order
+	std::vector<std::size_t> playingOrder() const;
+	//! the typical distance between two chords, or 0 if there are fewer than two
+	double usualGap(const std::vector<std::size_t>& order) const;
+
 	void reject() override;
 	void onApply();
 	std::vector<Timing> articulate() const;
 	void tightenStarts(const std::vector<std::size_t>& order, std::vector<Timing>& result) const;
+	void fitToTempo(const std::vector<std::size_t>& order, std::vector<Timing>& result) const;
 	void showState(bool articulated);
 	void refresh();
 	void stopPreviewPlayback();
@@ -64,6 +71,10 @@ private:
 	QGroupBox* m_legatoBox = nullptr;
 	QComboBox* m_maxGapCombo = nullptr;
 	QCheckBox* m_trimBox = nullptr;
+	QGroupBox* m_fitBox = nullptr;
+	QComboBox* m_fitCombo = nullptr;
+	QLabel* m_fitLabel = nullptr;
+	int m_spreadBeforeFit = 0;
 	QGroupBox* m_timingBox = nullptr;
 	QComboBox* m_gridCombo = nullptr;
 	QCheckBox* m_tripletBox = nullptr;
