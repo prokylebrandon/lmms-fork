@@ -43,13 +43,20 @@ void SampleThumbnailRenderer::visualize(VisualizeParameters parameters, QPainter
 	// Get the number of samples that will be drawn in this rectangle
 	const auto numSamples = (parameters.sampleEnd - parameters.sampleStart) * parameters.cache->sampleCount();
 
-	// For our rectangle, how many samples each pixel has
-	const auto samplesPerPixel = numSamples / parameters.rect.width();
+	// One column per screen pixel, which is narrower than a widget pixel on scaled displays
+	const double dpr = painter.device()->devicePixelRatioF();
+	const auto columns = std::ceil(parameters.rect.width() * dpr);
+	const double firstColumn = std::floor(parameters.rect.x() * dpr);
+
+	// For our rectangle, how many samples each column has
+	const auto samplesPerPixel = numSamples / columns;
 
 	// We want a thumbnail that has the same SPP as our own rectangle
 	// However, it needs to cover the full sample
-	const auto nearestThumbnail
-		= parameters.cache->nearestThumbnailForWidth(std::round(parameters.cache->sampleCount() / samplesPerPixel));
+	const auto wantedWidth = std::clamp(std::round(parameters.cache->sampleCount() / samplesPerPixel), 1.0,
+		static_cast<double>(parameters.cache->sampleCount()));
+	const auto& nearestThumbnail
+		= parameters.cache->nearestThumbnailForWidth(static_cast<f_cnt_t>(wantedWidth));
 
 	// Draw quiet audio taller without touching the audio itself. The whole sample sets the scale,
 	// so that pieces of a split clip stay comparable.
@@ -74,10 +81,20 @@ void SampleThumbnailRenderer::visualize(VisualizeParameters parameters, QPainter
 	painter.save();
 	painter.setRenderHint(QPainter::Antialiasing, true);
 
-	for (double out = 0; out < parameters.rect.width(); ++out)
+	// exactly one screen pixel wide
+	auto pen = painter.pen();
+	pen.setWidth(0);
+	pen.setCosmetic(true);
+	painter.setPen(pen);
+
+	const auto width = static_cast<std::ptrdiff_t>(nearestThumbnail.width());
+	for (double out = 0; out < columns; ++out)
 	{
-		const auto peakStart = nearestThumbnailStart + (out / parameters.rect.width()) * nearestThumbnailRange;
-		const auto peakEnd = nearestThumbnailStart + ((out + 1) / parameters.rect.width()) * nearestThumbnailRange;
+		// zoomed in far enough, neighbouring columns share a peak rather than some getting none
+		const auto peakStart = std::clamp(static_cast<std::ptrdiff_t>(
+			nearestThumbnailStart + (out / columns) * nearestThumbnailRange), std::ptrdiff_t{0}, width - 1);
+		const auto peakEnd = std::clamp(static_cast<std::ptrdiff_t>(
+			nearestThumbnailStart + ((out + 1) / columns) * nearestThumbnailRange), peakStart + 1, width);
 
 		const auto peak = parameters.reversed
 			? std::accumulate(nearestThumbnail.rbegin() + peakStart, nearestThumbnail.rbegin() + peakEnd,
@@ -85,10 +102,10 @@ void SampleThumbnailRenderer::visualize(VisualizeParameters parameters, QPainter
 			: std::accumulate(nearestThumbnail.begin() + peakStart, nearestThumbnail.begin() + peakEnd,
 				  SampleThumbnailCache::Thumbnail::Peak{});
 
-		const auto yMin = yCenter - peak.min * yScale;
-		const auto yMax = yCenter - peak.max * yScale;
-		const auto x = parameters.rect.x() + out;
-		painter.drawLine(x, yMin, x, yMax);
+		const double yMin = yCenter - peak.min * yScale;
+		const double yMax = std::min(yCenter - peak.max * yScale, yMin - 1 / dpr);
+		const double x = (firstColumn + out + 0.5) / dpr;
+		painter.drawLine(QPointF(x, yMin), QPointF(x, yMax));
 	}
 
 	painter.restore();

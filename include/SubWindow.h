@@ -76,6 +76,9 @@ public:
 	// Update works automatically if QMdiSubWindows are used.
 	void updateTitleBar();
 
+	//! A saved project has given this window a place, so it is not placed automatically
+	void setGeometryRestored() { m_geometryRestored = true; }
+
 public slots:
 	void detach();
 	void attach();
@@ -139,6 +142,8 @@ private:
 	QLabel * m_windowTitle;
 	QGraphicsDropShadowEffect * m_shadow;
 	bool m_hasFocus;
+	bool m_shownBefore = false;
+	bool m_geometryRestored = false;
 	bool m_isDetachable;
 //! Set while QWidget::showMinimized() runs, see setVisible().
 bool m_minimizeInProgress = false;
@@ -157,6 +162,11 @@ bool m_minimizeInProgress = false;
 	//! At next we calculate the width of the title label and call elideText() for adding
 	//! the window title to m_windowTitle (which is a QLabel)
 	void adjustTitleBar();
+
+	//! Sizes a window that has not been shown yet and puts it where it covers the others least
+	void placeNewWindow();
+	//! The frame size this window should open at
+	QSize preferredSize() const;
 
 private slots:
 	void focusChanged( QMdiSubWindow * subWindow );

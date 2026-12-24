@@ -715,10 +715,14 @@ void MidiClipView::paintEvent( QPaintEvent * )
 
 	setNeedsUpdate( false );
 
-	if (m_paintPixmap.isNull() || m_paintPixmap.size() != size())
+	// painted at the screen's own resolution, so scaled displays don't stretch it
+	const auto dpr = devicePixelRatioF();
+	const auto pixmapSize = (QSizeF(size()) * dpr).toSize();
+	if (m_paintPixmap.isNull() || m_paintPixmap.size() != pixmapSize)
 	{
-		m_paintPixmap = QPixmap(size());
+		m_paintPixmap = QPixmap(pixmapSize);
 	}
+	m_paintPixmap.setDevicePixelRatio(dpr);
 
 	QPainter p( &m_paintPixmap );
 
@@ -951,9 +955,6 @@ void MidiClipView::paintEvent( QPaintEvent * )
 		// The relevant painting code starts here
 		p.save();
 
-		p.translate(0., distanceToTop + notesBorder);
-		p.scale(width(), height() - distanceToTop - 2 * notesBorder);
-
 		// set colour based on mute status
 		QColor noteFillColor = muted ? getMutedNoteFillColor().lighter(200)
 									 : (c.lightness() > 175 ? getNoteFillColor().darker(400) : getNoteFillColor());
@@ -968,10 +969,12 @@ void MidiClipView::paintEvent( QPaintEvent * )
 		pen.setWidth(0);
 		p.setPen(pen);
 
-		float const noteHeight = 1. / adjustedNoteRange;
-		// size of one pixel in the scaled coordinates
-		float const pixelWidth = 1.f / width();
-		float const pixelHeight = 1.f / std::max(1.f, height() - distanceToTop - 2 * notesBorder);
+		float const drawHeight = std::max(1.f, height() - distanceToTop - 2 * notesBorder);
+		float const rowHeight = drawHeight / adjustedNoteRange;
+		float const scale = static_cast<float>(devicePixelRatioF());
+		// every note is the same whole number of screen pixels thick
+		float const thickness
+			= std::round(std::clamp(rowHeight, 2.f, std::max(3.f, drawHeight / 20)) * scale) / scale;
 
 		// scan through all the notes and draw them on the clip
 		for (Note const * currentNote : noteCollection)
@@ -980,16 +983,16 @@ void MidiClipView::paintEvent( QPaintEvent * )
 			int mappedNoteKey = currentNote->key() - minKey;
 			int invertedMappedNoteKey = adjustedNoteRange - mappedNoteKey - 1;
 
-			float const noteStartX = (currentNote->pos() + offset) * tickLength;
-			float const noteLength = currentNote->length() * tickLength;
+			float const noteStartX = (currentNote->pos() + offset) * tickLength * width();
+			float const noteWidth = std::max(currentNote->length() * tickLength * width(), 1.f);
 
-			float const noteStartY = invertedMappedNoteKey * noteHeight;
+			float const centre = distanceToTop + notesBorder + (invertedMappedNoteKey + 0.5f) * rowHeight;
+			float const noteStartY = std::round((centre - thickness / 2) * scale) / scale;
 
-			QRectF noteRectF(noteStartX, noteStartY,
-				std::max(noteLength, pixelWidth), std::max(noteHeight, pixelHeight));
+			QRectF noteRectF(noteStartX, noteStartY, noteWidth, thickness);
 			p.fillRect(noteRectF, noteFillColor);
 			// on a small note the outline, which is close to the background colour, would cover most of the fill
-			if (noteHeight >= 8 * pixelHeight && noteLength >= 8 * pixelWidth) { p.drawRect(noteRectF); }
+			if (thickness >= 8 && noteWidth >= 8) { p.drawRect(noteRectF); }
 		}
 
 		p.restore();

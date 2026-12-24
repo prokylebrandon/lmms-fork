@@ -731,7 +731,15 @@ void MainWindow::restoreWidgetState(QWidget* w, const QDomElement& de)
 	win->setWindowState(win->windowState() & ~(Qt::WindowMaximized | Qt::WindowMinimized));
 
 	// Then resize it. `QWidget::setGeometry` adjusts the size if it is invalid / under the minimum size.
-	win->setGeometry(normalGeometry);
+	// A missing geometry, or a resizable window saved too small to use, keeps the window's own placement.
+	const auto* content = win->widget();
+	const bool resizable = content && content->minimumSize() != content->maximumSize();
+	if (normalGeometry.width() > 0 && normalGeometry.height() > 0
+		&& !(resizable && (normalGeometry.width() < 320 || normalGeometry.height() < 200)))
+	{
+		win->setGeometry(normalGeometry);
+		win->setGeometryRestored();
+	}
 
 	// Set the window to its correct "maximized?" state.
 	auto winState = win->windowState();

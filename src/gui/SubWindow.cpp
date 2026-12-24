@@ -30,6 +30,9 @@
 
 #include <algorithm>
 
+#include <limits>
+#include <QScreen>
+#include <QList>
 #include <QCursor>
 #include <QGraphicsDropShadowEffect>
 #include <QGuiApplication>
@@ -242,6 +245,9 @@ m_minimizeInProgress = false;
 		}
 	}
 
+	const bool firstShow = visible && !m_shownBefore;
+	if (firstShow) { placeNewWindow(); }
+
 	if (isDetached() || visible)
 	{
 		// When detached, top-level window is the child widget itself. (This is janky and is best changed at some point.)
@@ -253,7 +259,8 @@ m_minimizeInProgress = false;
 		// When attached, visibility of the actual window is controlled by SubWindow.
 		// Nevertheless, the subwindow contents still need to be visible, which is addressed above.
 		QMdiSubWindow::setVisible(visible);
-}
+	}
+	if (firstShow) { m_shownBefore = true; }
 
 // Opening a window brings it to the front, whether it was hidden, minimized or already shown behind other
 // windows. The show that follows showMinimized() is not an open request, so it is skipped.
@@ -281,6 +288,103 @@ void SubWindow::showEvent(QShowEvent* e)
 	if (isDetached())
 	{
 		widget()->setWindowState((widget()->windowState() & ~Qt::WindowMinimized) | Qt::WindowActive);
+	}
+}
+
+
+
+
+QSize SubWindow::preferredSize() const
+{
+	const auto decoration = QSize{2 * frameWidth(), titleBarHeight() + frameWidth()};
+	const auto w = widget();
+	if (w->minimumSize() == w->maximumSize()) { return w->minimumSize() + decoration; }
+
+	auto content = (size() - decoration).expandedTo(w->sizeHint()).expandedTo(w->minimumSizeHint());
+	content = content.expandedTo(QSize{480, 320});
+	return content.boundedTo(w->maximumSize()).expandedTo(w->minimumSize()) + decoration;
+}
+
+
+
+
+namespace {
+
+//! The position in @a area where a window of @a size overlaps @a taken least
+QPoint findFreeSpot(const QSize& size, const QRect& area, const QList<QRect>& taken)
+{
+	constexpr auto Step = 40;
+	const int maxX = std::max(0, area.width() - size.width());
+	const int maxY = std::max(0, area.height() - size.height());
+	const auto windowArea = static_cast<qint64>(size.width()) * size.height();
+
+	auto best = area.topLeft();
+	qint64 bestCovered = std::numeric_limits<qint64>::max();
+	int bestDistance = -1;
+	for (int y = 0; y < maxY + Step; y += Step)
+	{
+		for (int x = 0; x < maxX + Step; x += Step)
+		{
+			const auto spot = QRect{area.topLeft() + QPoint{std::min(x, maxX), std::min(y, maxY)}, size};
+			qint64 covered = 0;
+			int distance = std::numeric_limits<int>::max();
+			for (const auto& other : taken)
+			{
+				const auto overlap = spot.intersected(other);
+				covered += static_cast<qint64>(std::max(0, overlap.width())) * std::max(0, overlap.height());
+				// never stack one title bar on another
+				if ((spot.topLeft() - other.topLeft()).manhattanLength() < Step) { covered += windowArea; }
+				distance = std::min(distance, (spot.center() - other.center()).manhattanLength());
+			}
+			// where every spot is equally covered, as over a maximized editor, spread away from the others
+			if (covered < bestCovered || (covered == bestCovered && distance > bestDistance))
+			{
+				best = spot.topLeft();
+				bestCovered = covered;
+				bestDistance = distance;
+			}
+		}
+	}
+	return best;
+}
+
+} // namespace
+
+
+
+
+void SubWindow::placeNewWindow()
+{
+	if (!widget() || !mdiArea()) { return; }
+
+	const bool detached = isDetached();
+	// before the main window is up, its workspace has no real size to place anything in
+	if (!detached && (m_geometryRestored || !mdiArea()->isVisible())) { return; }
+
+	QList<QRect> taken;
+	for (auto other : mdiArea()->subWindowList())
+	{
+		auto window = qobject_cast<SubWindow*>(other);
+		if (!window || window == this || !window->widget() || window->isDetached() != detached) { continue; }
+		const QWidget* shownWidget = detached ? window->widget() : static_cast<QWidget*>(window);
+		if (!shownWidget->isVisible() || shownWidget->isMinimized()) { continue; }
+		taken << (detached ? shownWidget->frameGeometry() : shownWidget->geometry());
+	}
+
+	const auto decoration = QSize{2 * frameWidth(), titleBarHeight() + frameWidth()};
+	if (detached)
+	{
+		// leave room for the system's own title bar and borders
+		const auto systemFrame = QSize{16, 40};
+		const auto area = mdiArea()->screen()->availableGeometry();
+		widget()->resize((preferredSize() - decoration).boundedTo(area.size() - systemFrame));
+		widget()->move(findFreeSpot(widget()->size() + systemFrame, area, taken));
+	}
+	else
+	{
+		const auto area = mdiArea()->viewport()->rect();
+		resize(preferredSize().boundedTo(area.size()));
+		move(findFreeSpot(size(), area, taken));
 	}
 }
 
@@ -412,6 +516,8 @@ void SubWindow::detach()
 	if (shown) { widget()->show(); }
 
 	widget()->move(pos);
+	// detached as it first appears: the position it had inside the main window means nothing yet
+	if (shown && !m_shownBefore) { placeNewWindow(); }
 }
 
 void SubWindow::attach()

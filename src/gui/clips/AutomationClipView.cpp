@@ -535,10 +535,14 @@ void AutomationClipView::paintEvent( QPaintEvent * )
 
 	setNeedsUpdate( false );
 
-	if (m_paintPixmap.isNull() || m_paintPixmap.size() != size())
+	// painted at the screen's own resolution, so scaled displays don't stretch it
+	const auto dpr = devicePixelRatioF();
+	const auto pixmapSize = (QSizeF(size()) * dpr).toSize();
+	if (m_paintPixmap.isNull() || m_paintPixmap.size() != pixmapSize)
 	{
-		m_paintPixmap = QPixmap(size());
+		m_paintPixmap = QPixmap(pixmapSize);
 	}
+	m_paintPixmap.setDevicePixelRatio(dpr);
 
 	QPainter p( &m_paintPixmap );
 

@@ -295,10 +295,14 @@ void SampleClipView::paintEvent( QPaintEvent * pe )
 
 	m_paintPixmapXPosition = std::max(0, pe->rect().x() - trackViewWidth);
 
-	if (m_paintPixmap.isNull() || m_paintPixmap.size() != viewPortRect.size())
+	// painted at the screen's own resolution, so scaled displays don't stretch it
+	const auto dpr = devicePixelRatioF();
+	const auto pixmapSize = (QSizeF(viewPortRect.size()) * dpr).toSize();
+	if (m_paintPixmap.isNull() || m_paintPixmap.size() != pixmapSize)
 	{
-		m_paintPixmap = QPixmap(viewPortRect.size());
+		m_paintPixmap = QPixmap(pixmapSize);
 	}
+	m_paintPixmap.setDevicePixelRatio(dpr);
 
 	QPainter p( &m_paintPixmap );
 
