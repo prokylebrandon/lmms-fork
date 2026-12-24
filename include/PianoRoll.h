@@ -232,6 +232,7 @@ protected slots:
 	void keyChanged();
 	void quantizeNotes(QuantizeAction mode = QuantizeAction::Both);
 	void humanizeNotes();
+	void articulateNotes();
 
 	void updateSemiToneMarkerMenu();
 

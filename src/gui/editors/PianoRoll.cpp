@@ -47,6 +47,7 @@
 #include <cmath>
 #include <utility>
 
+#include "ArticulateDialog.h"
 #include "AutomationEditor.h"
 #include "ActionGroup.h"
 #include "Clipboard.h"
@@ -5064,6 +5065,22 @@ void PianoRoll::quantizeNotes(QuantizeAction mode)
 
 
 
+void PianoRoll::articulateNotes()
+{
+	if (!hasValidMidiClip() || m_midiClip->notes().empty()) { return; }
+
+	ArticulateDialog dialog(m_midiClip, getSelectedNotes(), quantization(), [this]()
+	{
+		update();
+		getGUI()->songEditor()->update();
+	}, this);
+
+	if (dialog.exec() == QDialog::Accepted) { Engine::getSong()->setModified(); }
+}
+
+
+
+
 void PianoRoll::humanizeNotes()
 {
 	if (!hasValidMidiClip()) { return; }
@@ -5265,6 +5282,9 @@ PianoRollWindow::PianoRollWindow() :
 	connect(quantizePosAction, &QAction::triggered, [this](){ m_editor->quantizeNotes(PianoRoll::QuantizeAction::Pos); });
 	connect(quantizeLengthAction, &QAction::triggered, [this](){ m_editor->quantizeNotes(PianoRoll::QuantizeAction::Length); });
 	connect(humanizeAction, &QAction::triggered, [this](){ m_editor->humanizeNotes(); });
+	auto articulateAction = new QAction(tr("Articulate / Legato..."), this);
+	articulateAction->setShortcut(keySequence(Qt::ALT, Qt::Key_L));
+	connect(articulateAction, &QAction::triggered, [this](){ m_editor->articulateNotes(); });
 
 	quantizeButton->setPopupMode(QToolButton::MenuButtonPopup);
 	quantizeButton->setDefaultAction(quantizeAction);
@@ -5272,6 +5292,9 @@ PianoRollWindow::PianoRollWindow() :
 	quantizeButtonMenu->addAction(quantizePosAction);
 	quantizeButtonMenu->addAction(quantizeLengthAction);
 	quantizeButtonMenu->addAction(humanizeAction);
+	quantizeButtonMenu->addAction(articulateAction);
+	// so that the shortcut works while the menu is closed
+	addAction(articulateAction);
 
 	notesActionsToolBar->addAction( drawAction );
 	notesActionsToolBar->addAction( eraseAction );
