@@ -26,8 +26,8 @@ namespace gui
 {
 
 //! Extends notes up to the next note and optionally tightens their starts to a grid, leaving pitch,
-//! order and off-grid rhythms alone. "Fit to tempo" instead re-spaces loosely timed notes so that their
-//! usual gap becomes a chosen note value. The result is previewed live in the clip. "Apply" stores one undo
+//! order and off-grid rhythms alone. "Fit to tempo" instead evens out loosely timed notes, either at their own
+//! average speed or so that their usual gap becomes a chosen note value. The result is previewed live in the clip. "Apply" stores one undo
 //! checkpoint and "Cancel" restores the original notes.
 class ArticulateDialog : public QDialog
 {
@@ -50,10 +50,18 @@ private:
 		int length;
 	};
 
+	struct Fit
+	{
+		std::vector<std::size_t> chords; //!< where each chord begins in the playing order
+		std::vector<int> halves;         //!< half steps from each chord to the next
+		double average = 0;              //!< average length of a full step, or 0 if there is nothing to fit
+	};
+
 	//! the notes to work on, as indices into m_entries, in playing order
 	std::vector<std::size_t> playingOrder() const;
 	//! the typical distance between two chords, or 0 if there are fewer than two
 	double usualGap(const std::vector<std::size_t>& order) const;
+	Fit planFit(const std::vector<std::size_t>& order) const;
 
 	void reject() override;
 	void onApply();

@@ -119,16 +119,16 @@ ArticulateDialog::ArticulateDialog(MidiClip* clip, const NoteVector& selected, i
 	m_trimBox = new QCheckBox(tr("Also shorten notes that run past the next note"));
 	legatoForm->addRow(m_trimBox);
 
-	m_fitBox = new QGroupBox(tr("Fit to tempo: re-space notes onto the beat"));
+	m_fitBox = new QGroupBox(tr("Fit to tempo: even out loose timing"));
 	m_fitBox->setCheckable(true);
 	m_fitBox->setChecked(false);
-	m_fitBox->setToolTip(tr("For loosely played or converted notes. Gaps are rounded to halves of the chosen value, "
-		"so triplets are not kept."));
+	m_fitBox->setToolTip(tr("For loosely played or converted notes. Gaps are rounded to whole or half steps, "
+		"so triplets within them are not kept."));
 	auto fitForm = new QFormLayout(m_fitBox);
 
 	m_fitCombo = new QComboBox();
+	m_fitCombo->addItem(tr("My own average (keep speed)"), 0);
 	for (const int division : {2, 4, 8, 16}) { addLength(m_fitCombo, division); }
-	m_fitCombo->setCurrentIndex(m_fitCombo->findData(DefaultTicksPerBar / 4));
 	fitForm->addRow(tr("Usual gap becomes:"), m_fitCombo);
 
 	m_fitLabel = new QLabel();
@@ -331,40 +331,80 @@ double ArticulateDialog::usualGap(const std::vector<std::size_t>& order) const
 }
 
 
-//! Rounds each gap between chords to halves of the chosen value, scaling note lengths to match.
-//! Gaps are rounded one by one, so uneven playing does not add up to notes drifting off the beat.
-void ArticulateDialog::fitToTempo(const std::vector<std::size_t>& order, std::vector<Timing>& result) const
+//! Groups the notes into chords and counts the half steps between them. Gaps are counted one by one,
+//! so uneven playing does not add up to notes drifting out of place.
+ArticulateDialog::Fit ArticulateDialog::planFit(const std::vector<std::size_t>& order) const
 {
+	Fit fit;
 	const double gap = usualGap(order);
-	if (gap <= 0) { return; }
+	if (gap <= 0) { return fit; }
 
-	const int target = m_fitCombo->currentData().toInt();
-	const int step = target / 2;
-	const double scale = target / gap;
-	const int spread = m_chordSpin->value();
-
-	int pos = nearestLine(result[order.front()].pos, target);
+	const auto startOf = [this, &order](std::size_t i)
+		{ return static_cast<int>(m_entries[order[i]].original.pos().getTicks()); };
+	// notes much closer than the usual gap belong to the same chord
+	const int spread = std::max(m_chordSpin->value(), static_cast<int>(gap / 4));
+	int total = 0;
 	for (std::size_t first = 0; first < order.size();)
 	{
-		const int start = m_entries[order[first]].original.pos().getTicks();
 		std::size_t end = first + 1;
-		while (end < order.size() && m_entries[order[end]].original.pos().getTicks() - start <= spread) { ++end; }
+		while (end < order.size() && startOf(end) - startOf(first) <= spread) { ++end; }
 
-		const bool last = end == order.size();
+		const int halves = end == order.size() ? 0
+			: std::max(1, static_cast<int>(std::lround((startOf(end) - startOf(first)) * 2 / gap)));
+		fit.chords.push_back(first);
+		fit.halves.push_back(halves);
+		total += halves;
+		first = end;
+	}
+
+	// the whole passage divided by its step count, so it keeps its overall length
+	fit.average = total > 0 ? (startOf(fit.chords.back()) - startOf(0)) * 2. / total : gap;
+	return fit;
+}
+
+
+//! Places the chords evenly and matches the note lengths to the new spacing
+void ArticulateDialog::fitToTempo(const std::vector<std::size_t>& order, std::vector<Timing>& result) const
+{
+	const auto fit = planFit(order);
+	if (fit.average <= 0) { return; }
+
+	const int target = m_fitCombo->currentData().toInt(); // 0 keeps the notes' own speed
+	const bool keepSpeed = target == 0;
+	const double half = (keepSpeed ? fit.average : target) / 2;
+	const int origin = keepSpeed ? result[order.front()].pos : nearestLine(result[order.front()].pos, target);
+	const auto at = [origin, half](int halves) { return origin + static_cast<int>(std::lround(halves * half)); };
+
+	int step = 0;
+	for (std::size_t chord = 0; chord < fit.chords.size(); ++chord)
+	{
+		const std::size_t first = fit.chords[chord];
+		const bool last = chord + 1 == fit.chords.size();
+		const std::size_t end = last ? order.size() : fit.chords[chord + 1];
 		const int next = last ? 0 : static_cast<int>(m_entries[order[end]].original.pos().getTicks());
-		const int advance = last ? 0 : std::max(1, static_cast<int>(std::lround((next - start) * 2 / gap))) * step;
+		const int halves = fit.halves[chord];
 
 		for (std::size_t i = first; i < end; ++i)
 		{
 			auto& timing = result[order[i]];
 			// a note that ended before the next chord must still do so
 			const bool endedBeforeNext = !last && timing.pos + timing.length <= next;
-			timing.length = std::max(1, static_cast<int>(std::lround(timing.length * scale)));
-			if (endedBeforeNext) { timing.length = std::min(timing.length, advance); }
-			timing.pos = pos;
+			if (keepSpeed)
+			{
+				// whole or half steps, so that lengths are even too
+				int length = std::max(1, static_cast<int>(std::lround(timing.length * 2 / fit.average)));
+				if (endedBeforeNext) { length = std::min(length, halves); }
+				timing.length = at(step + length) - at(step);
+			}
+			else
+			{
+				timing.length = static_cast<int>(std::lround(timing.length * target / fit.average));
+				if (endedBeforeNext) { timing.length = std::min(timing.length, at(step + halves) - at(step)); }
+			}
+			timing.length = std::max(1, timing.length);
+			timing.pos = at(step);
 		}
-		pos += advance;
-		first = end;
+		step += halves;
 	}
 }
 
@@ -504,14 +544,20 @@ void ArticulateDialog::refresh()
 	const bool fit = m_fitBox->isChecked();
 	m_timingBox->setEnabled(!fit);
 
-	const double gap = usualGap(playingOrder());
+	const double average = fit ? planFit(playingOrder()).average : 0;
+	const int target = m_fitCombo->currentData().toInt();
 	if (!fit) { m_fitLabel->clear(); }
-	else if (gap <= 0) { m_fitLabel->setText(tr("Needs at least two notes or chords.")); }
+	else if (average <= 0) { m_fitLabel->setText(tr("Needs at least two notes or chords.")); }
+	else if (target == 0)
+	{
+		m_fitLabel->setText(tr("Average step: %1 ticks. Your speed and the tempo stay as they are.")
+			.arg(average, 0, 'f', 1));
+	}
 	else
 	{
-		const double tempo = Engine::getSong()->getTempo() * m_fitCombo->currentData().toInt() / gap;
-		m_fitLabel->setText(tr("Usual gap now: %1 ticks. To keep the same speed, set the tempo to about %2 BPM.")
-			.arg(std::lround(gap)).arg(std::lround(tempo)));
+		const double tempo = Engine::getSong()->getTempo() * target / average;
+		m_fitLabel->setText(tr("Average step now: %1 ticks. To keep the same speed, set the tempo to about %2 BPM.")
+			.arg(average, 0, 'f', 1).arg(std::lround(tempo)));
 	}
 	m_fitLabel->setVisible(fit);
 
