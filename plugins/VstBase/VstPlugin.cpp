@@ -31,7 +31,9 @@
 #include <QDir>
 #include <QDomElement>
 #include <QFileInfo>
+#include <QLayout>
 #include <QLocale>
+#include <QMdiSubWindow>
 #include <QTemporaryFile>
 #include <QTimerEvent>
 
@@ -393,6 +395,28 @@ void VstPlugin::setParameterDump( const QMap<QString, QString> & _pdump )
 	unlock();
 }
 
+void VstPlugin::resizePluginWidget()
+{
+	if (!m_pluginWidget || m_pluginGeometry.isEmpty()) { return; }
+
+	// queued: messages from the plugin process are not always handled on the GUI thread
+	QMetaObject::invokeMethod(m_pluginWidget.data(), [widget = m_pluginWidget.data(), size = m_pluginGeometry]
+	{
+		if (widget->size() == size) { return; }
+		widget->setFixedSize(size);
+		// let every frame around the editor follow, up to its window inside LMMS
+		for (auto* frame = widget->parentWidget(); frame; frame = frame->parentWidget())
+		{
+			if (frame->layout()) { frame->layout()->activate(); }
+			frame->adjustSize();
+			if (qobject_cast<QMdiSubWindow*>(frame)) { break; }
+		}
+	}, Qt::QueuedConnection);
+}
+
+
+
+
 QWidget *VstPlugin::pluginWidget()
 {
 	return m_pluginWidget;
@@ -429,6 +453,7 @@ bool VstPlugin::processMessage( const message & _m )
 	case IdVstPluginEditorGeometry:
 		m_pluginGeometry = QSize( _m.getInt( 0 ),
 								  _m.getInt( 1 ) );
+			resizePluginWidget();
 			break;
 
 		case IdVstPluginName:

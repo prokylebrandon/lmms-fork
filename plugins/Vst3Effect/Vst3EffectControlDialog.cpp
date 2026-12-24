@@ -165,6 +165,19 @@ void scheduleHostSync(QPointer<QWidget> host)
 			if (host) { syncHostToPluginWindow(host); }
 		});
 	}
+
+	// Some plugins only reach their full size much later, or change it when a panel is opened, again without
+	// telling the host, so keep checking while the editor is on screen.
+	if (!host->findChild<QTimer*>("editorSizeWatch", Qt::FindDirectChildrenOnly))
+	{
+		auto* watch = new QTimer{host.data()};
+		watch->setObjectName("editorSizeWatch");
+		QObject::connect(watch, &QTimer::timeout, host.data(), [widget = host.data()]
+		{
+			if (widget->isVisible()) { syncHostToPluginWindow(widget); }
+		});
+		watch->start(500);
+	}
 #else
 	Q_UNUSED(host)
 #endif

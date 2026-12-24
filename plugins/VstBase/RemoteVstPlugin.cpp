@@ -455,6 +455,13 @@ private:
 	intptr_t m_windowID;
 	int m_windowWidth;
 	int m_windowHeight;
+	//! The size effEditGetRect last reported, and a count of idle calls between checks
+	int m_rectWidth = 0;
+	int m_rectHeight = 0;
+	int m_rectCheckCountdown = 0;
+
+	void resizeEditorWindow(int width, int height);
+	void checkEditorRect();
 
 	bool m_initialized;
 	bool m_resumed;
@@ -833,8 +840,10 @@ void RemoteVstPlugin::initEditor()
 	{
 		assert(er->right > er->left);
 		m_windowWidth = er->right - er->left;
+		m_rectWidth = m_windowWidth;
 		assert(er->bottom > er->top);
 		m_windowHeight = er->bottom - er->top;
+		m_rectHeight = m_windowHeight;
 
 		RECT windowSize = { 0, 0, m_windowWidth, m_windowHeight };
 		AdjustWindowRect(&windowSize, dwStyle, false);
@@ -881,8 +890,10 @@ void RemoteVstPlugin::initEditor()
 	{
 		assert(er->right > er->left);
 		m_windowWidth = er->right - er->left;
+		m_rectWidth = m_windowWidth;
 		assert(er->bottom > er->top);
 		m_windowHeight = er->bottom - er->top;
+		m_rectHeight = m_windowHeight;
 		XResizeWindow(m_display, m_window,
 			static_cast<unsigned int>(m_windowWidth), static_cast<unsigned int>(m_windowHeight));
 	}
@@ -2032,26 +2043,7 @@ intptr_t RemoteVstPlugin::hostCallback( AEffect * _effect, int32_t _opcode,
 			{
 				return 0;
 			}
-			__plugin->m_windowWidth = _index;
-			__plugin->m_windowHeight = _value;
-#ifndef NATIVE_LINUX_VST
-			HWND window = __plugin->m_window;
-			DWORD dwStyle = GetWindowLongPtr( window, GWL_STYLE );
-			RECT windowSize = { 0, 0, (int) _index, (int) _value };
-			AdjustWindowRect( &windowSize, dwStyle, false );
-			SetWindowPos( window, 0, 0, 0,
-					windowSize.right - windowSize.left,
-					windowSize.bottom - windowSize.top,
-					SWP_NOACTIVATE | SWP_NOMOVE |
-					SWP_NOOWNERZORDER | SWP_NOZORDER );
-#else
-			XResizeWindow(__plugin->m_display, __plugin->m_window, (int) _index, (int) _value);
-			XFlush(__plugin->m_display);
-#endif
-			__plugin->sendMessage(
-				message( IdVstPluginEditorGeometry ).
-					addInt( __plugin->m_windowWidth ).
-					addInt( __plugin->m_windowHeight ) );
+			__plugin->resizeEditorWindow(static_cast<int>(_index), static_cast<int>(_value));
 			return 1;
 		}
 
@@ -2198,6 +2190,50 @@ intptr_t RemoteVstPlugin::hostCallback( AEffect * _effect, int32_t _opcode,
 
 
 
+void RemoteVstPlugin::resizeEditorWindow(int width, int height)
+{
+	m_windowWidth = width;
+	m_windowHeight = height;
+#ifndef NATIVE_LINUX_VST
+	DWORD dwStyle = GetWindowLongPtr(m_window, GWL_STYLE);
+	RECT windowSize = { 0, 0, width, height };
+	AdjustWindowRect(&windowSize, dwStyle, false);
+	SetWindowPos(m_window, 0, 0, 0,
+		windowSize.right - windowSize.left,
+		windowSize.bottom - windowSize.top,
+		SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOOWNERZORDER | SWP_NOZORDER);
+#else
+	XResizeWindow(m_display, m_window, width, height);
+	XFlush(m_display);
+#endif
+	sendMessage(message(IdVstPluginEditorGeometry).addInt(m_windowWidth).addInt(m_windowHeight));
+}
+
+
+
+
+void RemoteVstPlugin::checkEditorRect()
+{
+	// about twice a second at the 50 ms idle timer
+	if (--m_rectCheckCountdown > 0) { return; }
+	m_rectCheckCountdown = 10;
+
+	ERect* er = nullptr;
+	pluginDispatch(effEditGetRect, 0, 0, &er);
+	if (!er) { return; }
+
+	const int width = er->right - er->left;
+	const int height = er->bottom - er->top;
+	// only a change in what the plugin reports counts, so a size set through audioMasterSizeWindow stays
+	if (width <= 0 || height <= 0 || (width == m_rectWidth && height == m_rectHeight)) { return; }
+	m_rectWidth = width;
+	m_rectHeight = height;
+	if (width != m_windowWidth || height != m_windowHeight) { resizeEditorWindow(width, height); }
+}
+
+
+
+
 void RemoteVstPlugin::idle()
 {
 	if( isProcessing() )
@@ -2209,6 +2245,7 @@ void RemoteVstPlugin::idle()
 	if (!HEADLESS && m_window)
 	{
 		pluginDispatch( effEditIdle );
+		checkEditorRect();
 	}
 	setShouldGiveIdle( false );
 	setProcessing( false );

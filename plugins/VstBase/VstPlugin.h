@@ -153,6 +153,7 @@ private:
 
 	QString m_plugin;
 	QPointer<QWidget> m_pluginWidget;
+	void resizePluginWidget();
 	int m_pluginWindowID;
 	QSize m_pluginGeometry;
 	const QString m_embedMethod;
